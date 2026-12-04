@@ -66,7 +66,10 @@ function resolvePiModules() {
 
 	// 2. npm-global install (e.g. CI runners: npm i -g @earendil-works/pi-coding-agent).
 	try {
-		const globalRoot = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+		const out = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+		// npm may emit extra lines (warnings/ notices) — the path is the last one.
+		const globalRoot = out.trim().split("\n").pop().trim();
+		console.log(`  (npm global root: ${globalRoot})`);
 		if (
 			existsSync(join(globalRoot, "jiti")) &&
 			existsSync(join(globalRoot, "@earendil-works", "pi-coding-agent"))
