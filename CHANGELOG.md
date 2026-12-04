@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `working m:ss` run timer: elapsed time of the current agent run, ticking
+  once per second while pi is generating and frozen at the final duration
+  after the run settles (`agent_settled`, not `agent_end`, so pi retries and
+  continuations don't reset it). Resets on new sessions; the render interval
+  is stopped on settle and on `dispose`, so an idle footer never wakes the
+  process.
+
 ## [0.1.2] - 2026-12-04
 
 ### Fixed

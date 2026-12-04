@@ -42,6 +42,24 @@ let totalMs = 0;
 let turnStartMs: number | null = null;
 let tuiRef: { requestRender(): void } | null = null;
 
+// --- working-run timer -----------------------------------------------------
+// Elapsed time of the current agent run. Started on agent_start, ticking every
+// second while running, and frozen at the final duration on agent_settled (the
+// final-idle signal; agent_end is not final, pi may retry or continue).
+let runStartMs: number | null = null;
+let lastRunMs = 0;
+let runTimer: ReturnType<typeof setInterval> | null = null;
+
+const stopRunTimer = (): void => {
+	if (runTimer !== null) {
+		clearInterval(runTimer);
+		runTimer = null;
+	}
+};
+
+const elapsedRunMs = (): number =>
+	runStartMs !== null ? Date.now() - runStartMs : lastRunMs;
+
 // Generated tokens = usage.output only. usage.reasoning is a subset of output
 // (pi-ai Usage docs: "output already includes these tokens"), so summing both
 // would double-count thinking tokens.
@@ -62,6 +80,15 @@ const fmtTokens = (count: number): string => {
 	if (count < 1000000) return `${Math.round(count / 1000)}k`;
 	if (count < 10000000) return `${(count / 1000000).toFixed(1)}M`;
 	return `${Math.round(count / 1000000)}M`;
+};
+
+const formatDuration = (ms: number): string => {
+	const total = Math.max(0, Math.floor(ms / 1000));
+	const sec = total % 60;
+	const min = Math.floor(total / 60) % 60;
+	const hr = Math.floor(total / 3600);
+	const pad = (n: number): string => n.toString().padStart(2, "0");
+	return hr > 0 ? `${hr}:${pad(min)}:${pad(sec)}` : `${min}:${pad(sec)}`;
 };
 
 const fmtCwd = (cwd: string, home: string | undefined): string => {
@@ -170,6 +197,9 @@ export default function (pi: ExtensionAPI) {
 		totalTokens = 0;
 		totalMs = 0;
 		turnStartMs = null;
+		stopRunTimer();
+		runStartMs = null;
+		lastRunMs = 0;
 
 		// Seed the rate accumulator from session history. Entries written by
 		// recent pi versions carry message.durationMs (exact); older entries fall
@@ -246,6 +276,9 @@ export default function (pi: ExtensionAPI) {
 						}
 						const rate = rateText();
 						segs.push(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
+						// Working timer: elapsed run time, live while running and
+						// frozen at the last duration once the agent settles.
+						segs.push(theme.fg("accent", `working ${formatDuration(elapsedRunMs())}`));
 						segs.push(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
 
 						// Context segment with auto-compact proximity coloring + mini bar
@@ -333,7 +366,10 @@ export default function (pi: ExtensionAPI) {
 						return lines;
 				};
 				return {
-					dispose: unsub,
+					dispose() {
+						unsub();
+						stopRunTimer();
+					},
 					invalidate() {},
 					render(width: number): string[] {
 						try {
@@ -355,6 +391,9 @@ export default function (pi: ExtensionAPI) {
 		totalTokens = 0;
 		totalMs = 0;
 		turnStartMs = null;
+		stopRunTimer();
+		runStartMs = null;
+		lastRunMs = 0;
 		tuiRef = null;
 		ctxRef = null;
 	});
@@ -386,5 +425,23 @@ export default function (pi: ExtensionAPI) {
 			totalMs += elapsedMs;
 			tuiRef?.requestRender();
 		}
+	});
+
+	// Working timer: agent_start opens a run, agent_settled is the final-idle
+	// signal (agent_end is not final; pi may retry or continue). The 1s ticker
+	// runs only while a run is active and is always torn down on settle/shutdown.
+	pi.on("agent_start", async () => {
+		if (runStartMs === null) runStartMs = Date.now();
+		lastRunMs = 0;
+		stopRunTimer();
+		runTimer = setInterval(() => tuiRef?.requestRender(), 1000);
+		tuiRef?.requestRender();
+	});
+
+	pi.on("agent_settled", async () => {
+		if (runStartMs !== null) lastRunMs = Date.now() - runStartMs;
+		runStartMs = null;
+		stopRunTimer();
+		tuiRef?.requestRender();
 	});
 }

@@ -636,5 +636,36 @@ const rateFrom = (line) => {
 	);
 }
 
+// --- 20. working timer: fresh, advances while running, frozen after settle ---
+{
+	const parseWorking = (line) => {
+		const m = line.match(/working (\d+):(\d{2})/);
+		return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : -1;
+	};
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	check("fresh session timer shows 0:00", /working 0:00/.test(render()), render().match(/working [\d:]+/)?.[0]);
+
+	h.agent_start[0]({});
+	const before = parseWorking(render());
+	await sleep(1500);
+	const after = parseWorking(render());
+	check("timer advances while running", after > before, `${before}s -> ${after}s`);
+
+	h.agent_settled[0]({});
+	const frozen1 = parseWorking(render());
+	await sleep(1200);
+	const frozen2 = parseWorking(render());
+	check("timer frozen after settle", frozen1 >= 0 && frozen1 === frozen2, `${frozen1}s vs ${frozen2}s`);
+
+	// a fresh session resets the timer
+	await h.session_shutdown[0]({}, {});
+	const h2 = makeInstance();
+	const { ctx: ctx2, render: render2 } = makeCtx([]);
+	await h2.session_start[0]({}, ctx2);
+	check("timer resets on a new session", /working 0:00/.test(render2()));
+}
+
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
