@@ -43,9 +43,10 @@ let turnStartMs: number | null = null;
 let tuiRef: { requestRender(): void } | null = null;
 
 // --- working-run timer -----------------------------------------------------
-// Elapsed time of the current agent run. Started on agent_start, ticking every
-// second while running, and frozen at the final duration on agent_settled (the
-// final-idle signal; agent_end is not final, pi may retry or continue).
+// Elapsed time of the current agent run. Started on agent_start with a fast
+// spinner ticker while running, and frozen at the final duration on
+// agent_settled (the final-idle signal; agent_end is not final, pi may retry
+// or continue).
 let runStartMs: number | null = null;
 let lastRunMs = 0;
 let runTimer: ReturnType<typeof setInterval> | null = null;
@@ -60,11 +61,14 @@ const stopRunTimer = (): void => {
 const elapsedRunMs = (): number =>
 	runStartMs !== null ? Date.now() - runStartMs : lastRunMs;
 
-// Spinner frames for the working timer: quadrant circles cycling while the
-// agent runs, frozen to a static quarter when idle. All glyphs measure 1
-// column in pi-tui's visibleWidth (geometric shapes, not emoji).
-const SPINNER_FRAMES = ["◐", "◓", "◑", "◒"];
-const SPINNER_IDLE = "◔";
+// Spinner frames for the working timer: a block bar sweeping left-to-right
+// and draining back, in the same block-element family as the context bar.
+// All glyphs measure 1 column in pi-tui's visibleWidth. The bar steps every
+// SPINNER_STEP_MS while a run is active; the duration text still changes
+// once per second.
+const SPINNER_FRAMES = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█", "▉", "▊", "▋", "▌", "▍", "▎"];
+const SPINNER_IDLE = "▁";
+const SPINNER_STEP_MS = 100;
 
 // Generated tokens = usage.output only. usage.reasoning is a subset of output
 // (pi-ai Usage docs: "output already includes these tokens"), so summing both
@@ -282,12 +286,12 @@ export default function (pi: ExtensionAPI) {
 						}
 						const rate = rateText();
 						segs.push(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
-						// Working timer: quadrant spinner ticks while the agent runs;
-						// freezes to a static quarter at the final duration on settle.
+						// Working timer: block-bar spinner sweeps while the agent runs;
+						// freezes to a flat ▁ at the final duration on settle.
 						const elapsed = elapsedRunMs();
 						const glyph =
 							runStartMs !== null
-								? SPINNER_FRAMES[Math.floor(elapsed / 1000) % SPINNER_FRAMES.length]
+								? SPINNER_FRAMES[Math.floor(elapsed / SPINNER_STEP_MS) % SPINNER_FRAMES.length]
 								: SPINNER_IDLE;
 						segs.push(theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
 						segs.push(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
@@ -445,7 +449,7 @@ export default function (pi: ExtensionAPI) {
 		if (runStartMs === null) runStartMs = Date.now();
 		lastRunMs = 0;
 		stopRunTimer();
-		runTimer = setInterval(() => tuiRef?.requestRender(), 1000);
+		runTimer = setInterval(() => tuiRef?.requestRender(), SPINNER_STEP_MS);
 		tuiRef?.requestRender();
 	});
 
