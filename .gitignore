@@ -1,0 +1,10 @@
+# Deny-by-default: ignore everything in the agent directory, then allow-list
+# only the versioned files. This keeps credentials (auth.json), API keys
+# (models.json), conversation history (sessions/), and caches out of git
+# permanently — even if new sensitive files appear later.
+/*
+
+!/.gitignore
+!/README.md
+!/extensions/
+!/tests/

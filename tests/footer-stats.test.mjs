@@ -1,0 +1,431 @@
+#!/usr/bin/env node
+/**
+ * Regression tests for the footer-stats extension (~/.pi/agent/extensions/footer-stats.ts).
+ *
+ * Run:  node ~/.pi/agent/tests/footer-stats.test.mjs
+ *
+ * Loads the extension through pi's own jiti (resolved from install/current-version,
+ * falling back to the newest release dir) with import aliases for the bare package
+ * specifiers, then drives it with mock ctx/theme/footerData — no TUI required.
+ * Exits non-zero on any failure so it can gate future edits.
+ */
+
+import { readdirSync, existsSync, readFileSync, mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { homedir, tmpdir } from "node:os";
+
+const AGENT_DIR = join(homedir(), ".pi", "agent");
+
+// --- resolve the active pi install dynamically ---------------------------
+function resolvePiModules() {
+	const releasesDir = join(AGENT_DIR, "install", "releases");
+	let version = null;
+	try {
+		version = readFileSync(join(AGENT_DIR, "install", "current-version"), "utf8").trim();
+	} catch {
+		// fall through to newest-release fallback
+	}
+	if (!version || !existsSync(join(releasesDir, version))) {
+		const versions = readdirSync(releasesDir).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+		version = versions[versions.length - 1];
+	}
+	const modules = join(releasesDir, version, "node_modules");
+	if (!existsSync(join(modules, "jiti"))) throw new Error(`pi install not found at ${modules}`);
+	return modules;
+}
+
+const MODULES = resolvePiModules();
+const { createJiti } = await import(join(MODULES, "jiti", "lib", "jiti.mjs"));
+const jiti = createJiti(import.meta.url, {
+	alias: {
+		"@earendil-works/pi-coding-agent": join(MODULES, "@earendil-works", "pi-coding-agent", "dist", "index.js"),
+		"@earendil-works/pi-tui": join(MODULES, "@earendil-works", "pi-tui", "dist", "index.js"),
+	},
+});
+const mod = await jiti.import(join(AGENT_DIR, "extensions", "footer-stats.ts"));
+
+// --- test scaffolding ------------------------------------------------------
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+const check = (name, cond, detail) => {
+	console.log(`${cond ? "PASS" : "FAIL"}: ${name}${detail ? ` (${detail})` : ""}`);
+	if (!cond) failures++;
+};
+
+// Mock theme emitting real ANSI codes (pi-tui's visibleWidth strips them, so
+// layout math behaves exactly as with the real theme; literal markers would not).
+const ANSI = { accent: 35, success: 32, warning: 33, error: 31, muted: 90, dim: 2, bashMode: 36, mdLink: 34 };
+const theme = {
+	fg: (color, text) => `\x1b[${ANSI[color] ?? 0}m${text}\x1b[0m`,
+	bold: (text) => `\x1b[1m${text}\x1b[22m`,
+};
+
+const plainTheme = { fg: (_c, t) => t, bold: (t) => t };
+
+function makeInstance() {
+	const handlers = {};
+	mod.default({ on(name, fn) { (handlers[name] ??= []).push(fn); } });
+	return handlers;
+}
+
+const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
+
+function makeCtx(entries, opts = {}) {
+	const {
+		percent = 5,
+		tokens = 50000,
+		contextWindow = 1000000,
+		cwd = "/tmp",
+		model = { id: "TestModel", provider: "testprov", reasoning: true, contextWindow },
+		thinkingLevel = "medium",
+		sessionName,
+		providerCount = 2,
+		statuses,
+	} = opts;
+	let f = null;
+	const ctx = {
+		hasUI: true,
+		cwd,
+		model,
+		thinkingLevel,
+		sessionManager: { getEntries: () => entries, getSessionName: () => sessionName },
+		getContextUsage: () => ({ tokens, contextWindow, percent }),
+		ui: { setFooter: (x) => { f = x; } },
+	};
+	const renderLines = (width = 130, t = plainTheme) =>
+		f({ requestRender() {} }, t, {
+			getGitBranch: () => "main",
+			getExtensionStatuses: () => statuses ?? new Map(),
+			onBranchChange: () => () => {},
+			getAvailableProviderCount: () => providerCount,
+		}).render(width);
+	return { ctx, render: (w = 130, t = plainTheme) => renderLines(w, t)[1], renderLines };
+}
+
+const rateFrom = (line) => {
+	const m = line.match(/⚡\s*([\d.]+|—) tok\/s/);
+	return m ? m[1] : null;
+};
+
+// --- 1. rate accuracy: reasoning is a subset of output, never double-counted ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	check("fresh session shows — rate", rateFrom(render()) === "—");
+
+	h.message_start[0]({ message: { role: "assistant" } });
+	await sleep(200);
+	// output=100 INCLUDES reasoning=40; double-counting would yield ~700 tok/s
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 100, reasoning: 40 } } });
+	const rate = parseFloat(rateFrom(render()));
+	const expected = 100 / 0.2;
+	check("rate counts output only (no reasoning double-count)", Math.abs(rate - expected) / expected < 0.25, `got ${rate}, expected ~${expected}`);
+}
+
+// --- 2. non-assistant messages never affect the accumulator ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	h.message_start[0]({ message: { role: "user" } });
+	h.message_end[0]({ message: { role: "user" } });
+	h.message_start[0]({ message: { role: "toolResult" } });
+	h.message_end[0]({ message: { role: "toolResult", usage: { output: 999 } } });
+	check("user/toolResult messages ignored", rateFrom(render()) === "—");
+}
+
+// --- 3. history seeding: accurate and idempotent ---
+{
+	const h = makeInstance();
+	// assistant completed 10s after previous entry with output=1000 -> seeded 100 tok/s
+	const entries = [
+		{ type: "message", timestamp: iso(10000), message: { role: "user" } },
+		{ type: "message", timestamp: iso(0), message: { role: "assistant", usage: { output: 1000 } } },
+	];
+	const { ctx, render } = makeCtx(entries);
+	await h.session_start[0]({}, ctx);
+	const r1 = parseFloat(rateFrom(render()));
+	await h.session_start[0]({}, ctx); // second session_start for the same session
+	const r2 = parseFloat(rateFrom(render()));
+	check("seeded rate ≈ 100 tok/s", Math.abs(r1 - 100) <= 1, `got ${r1}`);
+	check("re-seed is idempotent", r1 === r2, `${r1} vs ${r2}`);
+}
+
+// --- 4. lifecycle: no cross-session carryover ---
+{
+	const h = makeInstance();
+	const a = makeCtx([
+		{ type: "message", timestamp: iso(10000), message: { role: "user" } },
+		{ type: "message", timestamp: iso(0), message: { role: "assistant", usage: { output: 1000 } } },
+	]);
+	await h.session_start[0]({}, a.ctx);
+	h.message_start[0]({ message: { role: "assistant" } });
+	await sleep(50);
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 500 } } });
+
+	const b = makeCtx([], { percent: null, tokens: null });
+	await h.session_shutdown[0]({}, {});
+	await h.session_start[0]({}, b.ctx);
+	check("new session starts fresh after shutdown", rateFrom(b.render()) === "—");
+}
+
+// --- 5. edge cases: zero tokens, aborted starts ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	h.message_start[0]({ message: { role: "assistant" } });
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 0 } } }); // zero tokens skipped
+	h.message_start[0]({ message: { role: "assistant" } });
+	h.message_start[0]({ message: { role: "assistant" } }); // aborted start overwritten, no corruption
+	await sleep(100);
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 50 } } });
+	const rate = parseFloat(rateFrom(render()));
+	check("zero-token and aborted-start cases safe", Math.abs(rate - 500) / 500 < 0.3, `got ${rate}, expected ~500`);
+}
+
+// --- 6. layout: all indicators always present ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([], { percent: null, tokens: null });
+	await h.session_start[0]({}, ctx);
+	const line = render();
+	for (const needle of ["↑0", "↓0", "↺ R0", "✎ W0", "◎ CH—", "⚡ — tok/s", "$0.000", "?/1.0M (auto)", "TestModel"]) {
+		check(`fresh footer contains ${JSON.stringify(needle)}`, line.includes(needle));
+	}
+}
+
+// --- 7. context bar: 10 cells, accurate fill, unknown when percent null ---
+{
+	const h = makeInstance();
+	const barFor = async (percent, tokens = 50000) => {
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx([], { percent, tokens });
+		await inst.session_start[0]({}, ctx);
+		const m = render().match(/([▄▁]{10})/);
+		return m ? m[1] : null;
+	};
+	check("2.6% -> 1 filled cell", (await barFor(2.6)) === "▄▁▁▁▁▁▁▁▁▁");
+	check("45% -> 5 filled cells (round)", (await barFor(45)) === "▄▄▄▄▄▁▁▁▁▁");
+	check("95% -> 10 filled cells", (await barFor(95)) === "▄▄▄▄▄▄▄▄▄▄");
+	check("unknown percent -> empty bar", (await barFor(null, null)) === "▁▁▁▁▁▁▁▁▁▁");
+}
+
+// --- 8. context threshold colors ---
+{
+	const h = makeInstance();
+	const lineFor = async (percent) => {
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx([], { percent });
+		await inst.session_start[0]({}, ctx);
+		return render(130, theme);
+	};
+	const at50 = await lineFor(50);
+	const at75 = await lineFor(75);
+	const at95 = await lineFor(95);
+	check("50% context dim", /\x1b\[2m[^\x1b]*50\.0%/.test(at50));
+	check("75% context warning", /\x1b\[33m[^\x1b]*75\.0%/.test(at75));
+	check("95% context bold error", /\x1b\[1m\x1b\[31m[^\x1b]*95\.0%/.test(at95));
+}
+
+// --- 9. cache-hit-rate colors ---
+{
+	const h = makeInstance();
+	const lineFor = async (cacheRead, cacheWrite) => {
+		const inst = makeInstance();
+		const entries = [{ type: "message", timestamp: iso(1000), message: { role: "assistant", usage: { input: 10, output: 5, cacheRead, cacheWrite } } }];
+		const { ctx, render } = makeCtx(entries);
+		await inst.session_start[0]({}, ctx);
+		return render(130, theme);
+	};
+	const high = await lineFor(950, 0);   // 950/(10+950) ≈ 99.0% -> success
+	const mid = await lineFor(30, 0);    // 30/(10+30) = 75.0% -> warning
+	const low = await lineFor(5, 0);     // 5/(10+5) ≈ 33.3% -> muted
+	check("CH 99% -> success color", /\x1b\[32m◎ CH99\./.test(high), high.match(/◎ CH[\d.]+%/)?.[0]);
+	check("CH 75% -> warning color", /\x1b\[33m◎ CH75\./.test(mid), mid.match(/◎ CH[\d.]+%/)?.[0]);
+	check("CH 33% -> muted color", /\x1b\[90m◎ CH33\./.test(low), low.match(/◎ CH[\d.]+%/)?.[0]);
+}
+
+// --- 10. narrow-width truncation (display columns, not character count) ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	const narrow = render(40);
+	const { visibleWidth } = await import(join(MODULES, "@earendil-works", "pi-tui", "dist", "index.js"));
+	check("narrow width truncates without overflow", visibleWidth(narrow) <= 40, `display width ${visibleWidth(narrow)}`);
+}
+
+// --- 11. usage totals accumulate across all entry types ---
+{
+	const h = makeInstance();
+	const entries = [
+		{ type: "usage", usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, cost: { total: 0.1 } } },
+		{ type: "message", timestamp: iso(5000), message: { role: "assistant", usage: { input: 200, output: 300, cacheRead: 1000, cacheWrite: 500, cost: { total: 0.4 } } } },
+		{ type: "message", timestamp: iso(4000), message: { role: "toolResult", usage: { input: 10, output: 0, cacheRead: 200, cost: { total: 0 } } } },
+		{ type: "compaction", usage: { input: 5, output: 5, cacheRead: 0, cacheWrite: 0, cost: { total: 0.02 } } },
+	];
+	const { ctx, render } = makeCtx(entries);
+	await h.session_start[0]({}, ctx);
+	const line = render();
+	// input: 100+200+10+5 = 315; output: 50+300+0+5 = 355; cacheRead: 1000+200 = 1200; cacheWrite: 500; cost: 0.52
+	check("input totals across entry types", line.includes("↑315"), line.match(/↑[\d.]+k?/)?.[0]);
+	check("output totals across entry types", line.includes("↓355"), line.match(/↓[\d.]+k?/)?.[0]);
+	check("cacheRead totals", line.includes("↺ R1.2k"), line.match(/↺ R[\d.]+[kM]?/)?.[0]);
+	check("cacheWrite totals", line.includes("✎ W500"), line.match(/✎ W[\d.]+k?/)?.[0]);
+	check("cost totals", line.includes("$0.520"), line.match(/\$[\d.]+/)?.[0]);
+	// CH from the LAST assistant message: 1000/(200+1000+500) = 58.8% -> warning
+	check("CH from last assistant message", /\x1b\[33m◎ CH58\.8%/.test(render(130, theme)), line.match(/◎ CH[\d.]+%/)?.[0]);
+}
+
+// --- 12. fmtTokens boundaries ---
+{
+	const h = makeInstance();
+	const mk = (usage) => [{ type: "message", timestamp: iso(1000), message: { role: "assistant", usage } }];
+	const lineFor = async (usage) => {
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx(mk(usage));
+		await inst.session_start[0]({}, ctx);
+		return render();
+	};
+	check("999 stays plain", (await lineFor({ input: 999, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } })).includes("↑999"));
+	check("1000 -> 1.0k", (await lineFor({ input: 1000, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } })).includes("↑1.0k"));
+	check("9999 -> 10.0k (built-in parity)", (await lineFor({ input: 9999, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } })).includes("↑10.0k"));
+	check("10000 -> 10k", (await lineFor({ input: 10000, output: 0, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } })).includes("↑10k"));
+	check("1.5M cacheRead -> 1.5M", (await lineFor({ input: 0, output: 0, cacheRead: 1500000, cacheWrite: 0, cost: { total: 0 } })).includes("↺ R1.5M"));
+}
+
+// --- 13. pwd line: ~-relative path, branch, session name ---
+{
+	const h = makeInstance();
+	const { ctx, renderLines } = makeCtx([], { cwd: join(homedir(), "workspace", "apps", "toolbox"), sessionName: "my session" });
+	await h.session_start[0]({}, ctx);
+	const pwdLine = renderLines()[0];
+	check("cwd shortened to ~ path", pwdLine.includes("~/workspace/apps/toolbox"), pwdLine);
+	check("git branch shown", pwdLine.includes("(main)"));
+	check("session name shown", pwdLine.includes("• my session"));
+}
+{
+	// cwd outside home stays absolute
+	const h = makeInstance();
+	const { ctx, renderLines } = makeCtx([], { cwd: "/opt/somewhere" });
+	await h.session_start[0]({}, ctx);
+	check("cwd outside home stays absolute", renderLines()[0].includes("/opt/somewhere"), renderLines()[0]);
+}
+
+// --- 14. extension status line: sorted + sanitized ---
+{
+	const h = makeInstance();
+	const statuses = new Map([
+		["z-key", "late\nstatus"],
+		["a-key", "first\tstatus"],
+	]);
+	const { ctx, renderLines } = makeCtx([], { statuses });
+	await h.session_start[0]({}, ctx);
+	const lines = renderLines();
+	check("status line present", lines.length === 3, `lines=${lines.length}`);
+	check("statuses sorted by key and sanitized", lines[2] === "first status late status", JSON.stringify(lines[2]));
+}
+
+// --- 15. (auto) indicator follows compaction setting ---
+{
+	const tmp = mkdtempSync(join(tmpdir(), "pi-agent-test-"));
+	const savedEnv = process.env.PI_CODING_AGENT_DIR;
+	try {
+		const lineWith = async (settingsJson) => {
+			writeFileSync(join(tmp, "settings.json"), settingsJson);
+			process.env.PI_CODING_AGENT_DIR = tmp;
+			const inst = makeInstance();
+			const { ctx, render } = makeCtx([]);
+			await inst.session_start[0]({}, ctx);
+			return render();
+		};
+		check("compaction.enabled=false -> no (auto)", !(await lineWith(JSON.stringify({ compaction: { enabled: false } }))).includes("(auto)"));
+		check("compaction.enabled=true -> (auto)", (await lineWith(JSON.stringify({ compaction: { enabled: true } }))).includes("(auto)"));
+		check("missing setting -> (auto) default", (await lineWith(JSON.stringify({}))).includes("(auto)"));
+		check("unreadable settings -> (auto) default", (await lineWith("not json")).includes("(auto)"));
+	} finally {
+		if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedEnv;
+		rmSync(tmp, { recursive: true });
+	}
+}
+
+// --- 16. right-side model variants ---
+{
+	const h = makeInstance();
+	const lineFor = async (opts) => {
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx([], opts);
+		await inst.session_start[0]({}, ctx);
+		return render();
+	};
+	check("reasoning model shows thinking level", (await lineFor({})).includes("TestModel • medium"));
+	{
+		// explicit undefined bypasses the destructuring default in makeCtx
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx([]);
+		ctx.thinkingLevel = undefined;
+		await inst.session_start[0]({}, ctx);
+		check("thinking off explicit", render().includes("TestModel • thinking off"));
+	}
+	check("non-reasoning model has no level suffix", (await lineFor({ model: { id: "NoReason", provider: "p", reasoning: false, contextWindow: 1000000 } })).includes("(p) NoReason") && !(await lineFor({ model: { id: "NoReason", provider: "p", reasoning: false, contextWindow: 1000000 } })).includes("NoReason •"));
+	check("single provider -> no provider prefix", (await lineFor({ providerCount: 1 })).includes("TestModel") && !(await lineFor({ providerCount: 1 })).includes("(testprov)"));
+	{
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx([]);
+		ctx.model = undefined;
+		await inst.session_start[0]({}, ctx);
+		check("no model -> no-model", render().includes("no-model"));
+	}
+}
+
+// --- 17. scan cache invalidates when the session grows ---
+{
+	const h = makeInstance();
+	const entries = [
+		{ type: "message", timestamp: iso(2000), message: { role: "assistant", usage: { input: 10, output: 20, cacheRead: 0, cacheWrite: 0, cost: { total: 0 } } } },
+	];
+	const { ctx, render } = makeCtx(entries);
+	await h.session_start[0]({}, ctx);
+	check("initial totals before growth", render().includes("↑10") && render().includes("↓20"));
+	entries.push({ type: "message", timestamp: iso(1000), message: { role: "assistant", usage: { input: 5, output: 7, cacheRead: 100, cacheWrite: 0, cost: { total: 0.01 } } } });
+	const line = render();
+	check("cache invalidates on new entries", line.includes("↑15") && line.includes("↓27") && line.includes("$0.010"), line.slice(0, 60));
+}
+
+// --- 18. project settings override user settings for (auto) ---
+{
+	const proj = mkdtempSync(join(tmpdir(), "pi-proj-test-"));
+	const agent = mkdtempSync(join(tmpdir(), "pi-agent-test-"));
+	const savedEnv = process.env.PI_CODING_AGENT_DIR;
+	try {
+		mkdirSync(join(proj, ".pi"), { recursive: true });
+		writeFileSync(join(proj, ".pi", "settings.json"), JSON.stringify({ compaction: { enabled: false } }));
+		writeFileSync(join(agent, "settings.json"), JSON.stringify({ compaction: { enabled: true } }));
+		process.env.PI_CODING_AGENT_DIR = agent;
+
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx([], { cwd: proj });
+		await inst.session_start[0]({}, ctx);
+		check("project compaction.enabled=false overrides user true", !render().includes("(auto)"));
+
+		// user true, project absent -> (auto)
+		const inst2 = makeInstance();
+		const plain = mkdtempSync(join(tmpdir(), "pi-plain-test-"));
+		const { ctx: ctx2, render: render2 } = makeCtx([], { cwd: plain });
+		await inst2.session_start[0]({}, ctx2);
+		check("user true with no project settings -> (auto)", render2().includes("(auto)"));
+		rmSync(plain, { recursive: true });
+	} finally {
+		if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedEnv;
+		rmSync(proj, { recursive: true });
+		rmSync(agent, { recursive: true });
+	}
+}
+
+console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);
+process.exit(failures === 0 ? 0 : 1);
