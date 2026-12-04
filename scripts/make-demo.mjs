@@ -118,7 +118,8 @@ if (!factory) throw new Error("extension did not install a footer");
 
 // Render the working timer mid-run: agent_start opens the run, then advance the
 // clock for the render only, so the timer shows a realistic in-progress duration
-// instead of 0:00. agent_settled afterwards stops the ticker so the script exits.
+// instead of 0:00. session_shutdown afterwards stops both tickers so the script
+// exits.
 await handlers.agent_start[0]({});
 const demoClock = Date.now();
 const realDateNow = Date.now;
@@ -134,6 +135,7 @@ const footerLines = comp.render(1400);
 
 Date.now = realDateNow;
 await handlers.agent_settled[0]({});
+await handlers.session_shutdown[0]({}, {});
 
 // --- ANSI -> SVG ------------------------------------------------------------
 

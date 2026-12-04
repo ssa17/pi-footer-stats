@@ -43,13 +43,15 @@ let turnStartMs: number | null = null;
 let tuiRef: { requestRender(): void } | null = null;
 
 // --- working-run timer -----------------------------------------------------
-// Elapsed time of the current agent run. Started on agent_start with a fast
-// spinner ticker while running, and frozen at the final duration on
-// agent_settled (the final-idle signal; agent_end is not final, pi may retry
-// or continue).
+// One segment, two modes: while a run is active it shows the elapsed run
+// time with the spinner glyph; while idle it shows the overall session time
+// (wall clock since session_start) with a static glyph. agent_start opens a
+// run, agent_settled is the final-idle signal (agent_end is not final, pi may
+// retry or continue).
 let runStartMs: number | null = null;
-let lastRunMs = 0;
+let sessionStartMs: number | null = null;
 let runTimer: ReturnType<typeof setInterval> | null = null;
+let sessionTimer: ReturnType<typeof setInterval> | null = null;
 
 const stopRunTimer = (): void => {
 	if (runTimer !== null) {
@@ -58,8 +60,19 @@ const stopRunTimer = (): void => {
 	}
 };
 
-const elapsedRunMs = (): number =>
-	runStartMs !== null ? Date.now() - runStartMs : lastRunMs;
+const stopSessionTimer = (): void => {
+	if (sessionTimer !== null) {
+		clearInterval(sessionTimer);
+		sessionTimer = null;
+	}
+};
+
+// The session clock ticks once per second while the session is open; the
+// fast run ticker takes over while a run is active.
+const startSessionTimer = (): void => {
+	stopSessionTimer();
+	sessionTimer = setInterval(() => tuiRef?.requestRender(), 1000);
+};
 
 // Spinner frames for the working timer: the same braille "dots" frames pi-tui's
 // own Loader component ships (DEFAULT_FRAMES in pi-tui/components/loader.js).
@@ -210,7 +223,8 @@ export default function (pi: ExtensionAPI) {
 		turnStartMs = null;
 		stopRunTimer();
 		runStartMs = null;
-		lastRunMs = 0;
+		sessionStartMs = Date.now();
+		startSessionTimer();
 
 		// Seed the rate accumulator from session history. Entries written by
 		// recent pi versions carry message.durationMs (exact); older entries fall
@@ -287,14 +301,18 @@ export default function (pi: ExtensionAPI) {
 						}
 						const rate = rateText();
 						segs.push(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
-						// Working timer: braille dots spinner (pi-tui Loader frames)
-						// sweeps while the agent runs; freezes to a dot at the final
-						// duration on settle.
-						const elapsed = elapsedRunMs();
-						const glyph =
-							runStartMs !== null
-								? SPINNER_FRAMES[Math.floor(elapsed / SPINNER_STEP_MS) % SPINNER_FRAMES.length]
-								: SPINNER_IDLE;
+						// Timer: run time with the braille dots spinner while a run
+						// is active; overall session time with a static glyph while
+						// idle. Each mode has its own tick interval (fast / 1s).
+						const running = runStartMs !== null;
+						const elapsed = running
+							? Date.now() - runStartMs
+							: sessionStartMs !== null
+								? Date.now() - sessionStartMs
+								: 0;
+						const glyph = running
+							? SPINNER_FRAMES[Math.floor(elapsed / SPINNER_STEP_MS) % SPINNER_FRAMES.length]
+							: SPINNER_IDLE;
 						segs.push(theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
 						segs.push(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
 
@@ -386,6 +404,7 @@ export default function (pi: ExtensionAPI) {
 					dispose() {
 						unsub();
 						stopRunTimer();
+						stopSessionTimer();
 					},
 					invalidate() {},
 					render(width: number): string[] {
@@ -409,8 +428,9 @@ export default function (pi: ExtensionAPI) {
 		totalMs = 0;
 		turnStartMs = null;
 		stopRunTimer();
+		stopSessionTimer();
 		runStartMs = null;
-		lastRunMs = 0;
+		sessionStartMs = null;
 		tuiRef = null;
 		ctxRef = null;
 	});
@@ -444,21 +464,22 @@ export default function (pi: ExtensionAPI) {
 		}
 	});
 
-	// Working timer: agent_start opens a run, agent_settled is the final-idle
-	// signal (agent_end is not final; pi may retry or continue). The 1s ticker
-	// runs only while a run is active and is always torn down on settle/shutdown.
+	// Timer: agent_start opens a run (fast ticker, run time shown);
+	// agent_settled is the final-idle signal (agent_end is not final; pi may
+	// retry or continue) and hands back to the 1s session clock. Both tickers
+	// are torn down on shutdown/dispose.
 	pi.on("agent_start", async () => {
 		if (runStartMs === null) runStartMs = Date.now();
-		lastRunMs = 0;
+		stopSessionTimer();
 		stopRunTimer();
 		runTimer = setInterval(() => tuiRef?.requestRender(), SPINNER_STEP_MS);
 		tuiRef?.requestRender();
 	});
 
 	pi.on("agent_settled", async () => {
-		if (runStartMs !== null) lastRunMs = Date.now() - runStartMs;
 		runStartMs = null;
 		stopRunTimer();
+		startSessionTimer();
 		tuiRef?.requestRender();
 	});
 }

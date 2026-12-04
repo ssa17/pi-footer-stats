@@ -636,7 +636,7 @@ const rateFrom = (line) => {
 	);
 }
 
-// --- 20. working timer: fresh spinner, advances while running, frozen after settle ---
+// --- 20. timer: run time while running, session time while idle ---
 {
 	const parseWorking = (line) => {
 		const m = line.match(/([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏·]) (\d+):(\d{2})/);
@@ -652,15 +652,15 @@ const rateFrom = (line) => {
 	const before = parseWorking(render());
 	await sleep(1500);
 	const after = parseWorking(render());
-	check("timer advances while running", after && before && after.secs > before.secs, `${before?.secs}s -> ${after?.secs}s`);
+	check("run time advances while running", after && before && after.secs > before.secs, `${before?.secs}s -> ${after?.secs}s`);
 	check("running glyph is a spinner frame", after && ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].includes(after.glyph), after?.glyph);
 
 	h.agent_settled[0]({});
-	const frozen1 = parseWorking(render());
-	await sleep(1200);
-	const frozen2 = parseWorking(render());
-	check("timer frozen after settle", frozen1 && frozen2 && frozen1.secs === frozen2.secs && frozen1.secs > 0, `${frozen1?.secs}s vs ${frozen2?.secs}s`);
-	check("idle glyph after settle", frozen1?.glyph === "·", frozen1?.glyph);
+	const settled1 = parseWorking(render());
+	check("idle glyph after settle", settled1?.glyph === "·", settled1?.glyph);
+	await sleep(1500);
+	const settled2 = parseWorking(render());
+	check("session clock advances after settle", settled2 && settled1 && settled2.secs > settled1.secs, `${settled1?.secs}s -> ${settled2?.secs}s`);
 
 	// a fresh session resets the timer
 	await h.session_shutdown[0]({}, {});
