@@ -1,6 +1,6 @@
 {
   "name": "pi-footer-stats",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Custom pi footer: colored session stats, a tokens/second average, and a context-window progress bar",
   "license": "MIT",
   "repository": {
@@ -16,7 +16,9 @@
     "tokens-per-second"
   ],
   "pi": {
-    "extensions": ["./extensions/footer-stats.ts"]
+    "extensions": [
+      "./extensions/footer-stats.ts"
+    ]
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
