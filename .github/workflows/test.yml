@@ -15,10 +15,5 @@ jobs:
           node-version: 22
       - name: Install pi (test resolver needs the runtime)
         run: npm install -g @earendil-works/pi-coding-agent
-      - name: Debug global root layout
-        run: |
-          echo "npm root -g => $(npm root -g)"
-          ls "$(npm root -g)" | head -20
-          ls "$(npm root -g)/@earendil-works" 2>/dev/null || echo "no @earendil-works dir"
       - name: Run regression suite
         run: node tests/footer-stats.test.mjs

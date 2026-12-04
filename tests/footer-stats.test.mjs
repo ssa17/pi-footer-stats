@@ -29,17 +29,26 @@ const AGENT_DIR = process.env.PI_CODING_AGENT_DIR
 	: join(homedir(), ".pi", "agent");
 
 // --- resolve the pi runtime (jiti + @earendil-works packages) -------------
-function resolvePiModules() {
-	// Test hook: explicit modules dir wins (used to verify fallback paths).
-	const override = process.env.FOOTER_STATS_TEST_MODULES;
-	if (override) {
-		if (!existsSync(join(override, "jiti")))
-			throw new Error(`FOOTER_STATS_TEST_MODULES=${override} lacks jiti.`);
-		console.log(`Testing against override modules dir (${override})`);
-		return override;
+// Dependencies may be hoisted (managed install: everything under one
+// node_modules) or nested (npm-global installs can place jiti inside
+// pi-coding-agent's own node_modules), so resolve each package individually
+// across candidate roots instead of assuming a single modules root.
+function resolvePiRuntime() {
+	// Test hook: explicit modules dir wins, strictly (verifies fallback paths).
+	if (process.env.FOOTER_STATS_TEST_MODULES) {
+		const root = process.env.FOOTER_STATS_TEST_MODULES;
+		const jiti = join(root, "jiti");
+		const piCodingAgent = join(root, "@earendil-works", "pi-coding-agent");
+		const piTui = join(root, "@earendil-works", "pi-tui");
+		if (!existsSync(jiti) || !existsSync(piCodingAgent) || !existsSync(piTui))
+			throw new Error(`FOOTER_STATS_TEST_MODULES=${root} lacks jiti/@earendil-works packages.`);
+		console.log(`Testing against override modules dir (${root})`);
+		return { jiti, piCodingAgent, piTui };
 	}
 
-	// 1. Managed install under the agent dir (current-version, newest fallback).
+	const roots = [];
+
+	// Managed install under the agent dir (current-version, newest fallback).
 	const releasesDir = join(AGENT_DIR, "install", "releases");
 	let version = null;
 	try {
@@ -56,45 +65,52 @@ function resolvePiModules() {
 		}
 		version = versions[versions.length - 1] ?? null;
 	}
-	if (version) {
-		const modules = join(releasesDir, version, "node_modules");
-		if (existsSync(join(modules, "jiti")) && existsSync(join(modules, "@earendil-works", "pi-coding-agent"))) {
-			console.log(`Testing against pi ${version} (${modules})`);
-			return modules;
-		}
-	}
+	if (version) roots.push(join(releasesDir, version, "node_modules"));
 
-	// 2. npm-global install (e.g. CI runners: npm i -g @earendil-works/pi-coding-agent).
+	// npm-global install (e.g. CI runners: npm i -g @earendil-works/pi-coding-agent).
+	let globalRoot = null;
 	try {
 		const out = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-		// npm may emit extra lines (warnings/ notices) — the path is the last one.
-		const globalRoot = out.trim().split("\n").pop().trim();
-		console.log(`  (npm global root: ${globalRoot})`);
-		if (
-			existsSync(join(globalRoot, "jiti")) &&
-			existsSync(join(globalRoot, "@earendil-works", "pi-coding-agent"))
-		) {
-			console.log(`Testing against npm-global pi install (${globalRoot})`);
-			return globalRoot;
-		}
+		// npm may emit extra lines (warnings/notices) — the path is the last one.
+		globalRoot = out.trim().split("\n").pop().trim();
 	} catch {
-		// npm not available — fall through to the error
+		// npm unavailable
+	}
+	if (globalRoot) {
+		roots.push(globalRoot);
+		roots.push(join(globalRoot, "@earendil-works", "pi-coding-agent", "node_modules"));
 	}
 
-	throw new Error(
-		`No pi install found (checked ${AGENT_DIR}/install/releases and npm's global root).\n` +
-		`These tests need a pi installation: use the managed installer, or\n` +
-		`  npm install -g @earendil-works/pi-coding-agent\n` +
-		`If your pi config lives elsewhere, set PI_CODING_AGENT_DIR.`,
-	);
+	const find = (rel) => {
+		for (const root of roots) {
+			const p = join(root, rel);
+			if (existsSync(p)) return p;
+		}
+		return null;
+	};
+	const jiti = find("jiti");
+	const piCodingAgent = find("@earendil-works/pi-coding-agent");
+	const piTui = find("@earendil-works/pi-tui");
+	if (!jiti || !piCodingAgent || !piTui) {
+		const missing = [!jiti && "jiti", !piCodingAgent && "@earendil-works/pi-coding-agent", !piTui && "@earendil-works/pi-tui"].filter(Boolean).join(", ");
+		throw new Error(
+			`No pi install found (checked ${AGENT_DIR}/install/releases and npm global root ${globalRoot ?? "n/a"}).\n` +
+			`Missing: ${missing}\n` +
+			`These tests need a pi installation: use the managed installer, or\n` +
+			`  npm install -g @earendil-works/pi-coding-agent\n` +
+			`If your pi config lives elsewhere, set PI_CODING_AGENT_DIR.`,
+		);
+	}
+	console.log(`Testing against pi runtime: ${piCodingAgent}${version ? ` (${version})` : ""}`);
+	return { jiti, piCodingAgent, piTui };
 }
 
-const MODULES = resolvePiModules();
-const { createJiti } = await import(join(MODULES, "jiti", "lib", "jiti.mjs"));
+const runtime = resolvePiRuntime();
+const { createJiti } = await import(join(runtime.jiti, "lib", "jiti.mjs"));
 const jiti = createJiti(import.meta.url, {
 	alias: {
-		"@earendil-works/pi-coding-agent": join(MODULES, "@earendil-works", "pi-coding-agent", "dist", "index.js"),
-		"@earendil-works/pi-tui": join(MODULES, "@earendil-works", "pi-tui", "dist", "index.js"),
+		"@earendil-works/pi-coding-agent": join(runtime.piCodingAgent, "dist", "index.js"),
+		"@earendil-works/pi-tui": join(runtime.piTui, "dist", "index.js"),
 	},
 });
 // Resolve the extension relative to THIS file, so the suite works from a git
@@ -311,7 +327,7 @@ const rateFrom = (line) => {
 	const { ctx, render } = makeCtx([]);
 	await h.session_start[0]({}, ctx);
 	const narrow = render(40);
-	const { visibleWidth } = await import(join(MODULES, "@earendil-works", "pi-tui", "dist", "index.js"));
+	const { visibleWidth } = await import(join(runtime.piTui, "dist", "index.js"));
 	check("narrow width truncates without overflow", visibleWidth(narrow) <= 40, `display width ${visibleWidth(narrow)}`);
 }
 
