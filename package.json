@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ssa17/pi-footer-stats.git"
+    "url": "git+https://github.com/ssa17/pi-footer-stats.git"
   },
   "keywords": [
     "pi-package",
