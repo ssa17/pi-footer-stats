@@ -4,14 +4,18 @@
 
 `pi-footer-stats` is a **read-only** pi footer extension. By design it:
 
-- reads session state (token usage, context size) and two settings files —
-  user (`~/.pi/agent/settings.json`) and project (`.pi/settings.json`) —
-  purely to render the footer
-- performs **no network access**, **no writes**, **no tool calls**, and
-  stores **no credentials**; nothing is persisted outside the pi process
+- reads session state (token usage, context size) and three config files —
+  user (`~/.pi/agent/settings.json`), project (`.pi/settings.json`), and its
+  own state file (`~/.pi/agent/footer-stats-state.json`) — purely to render
+  the footer and to remember `/footer` command changes
+- performs **no network access**, **no tool calls**, and stores **no
+  credentials**; the only file it writes is its own state file, written
+  atomically inside the pi agent directory. Nothing else is persisted outside
+  the pi process
 
-Any change that would introduce network access, file writes, or credential
-handling is considered a security regression and should be reported as one.
+Any change that would introduce network access, writes outside its own state
+file, or credential handling is considered a security regression and should
+be reported as one.
 
 ## Reporting a vulnerability
 

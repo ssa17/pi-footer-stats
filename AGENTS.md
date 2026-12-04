@@ -15,8 +15,9 @@ git; see README.md.
 2. **Public pi extension APIs only** (`ctx.ui.setFooter`, lifecycle events,
    `ctx.getContextUsage`, `getAgentDir`, `CONFIG_DIR_NAME`) — never import pi
    internals.
-3. **Read-only** — no network, no writes, no tools, no credentials
-   (SECURITY.md defines the scope).
+3. **Read-only footprint** — no network, no tools, no credentials; the only
+   write is its own atomic state file in the agent dir (SECURITY.md defines
+   the scope).
 4. **Graceful degradation** — the render path is wrapped in try/catch and must
    collapse to one dim line on error, never break the TUI.
 5. **Test gate** — `node tests/footer-stats.test.mjs` must pass before

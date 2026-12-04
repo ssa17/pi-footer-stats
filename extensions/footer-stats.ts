@@ -28,7 +28,7 @@
  * present, otherwise entry timestamps — approximate, includes queue/TTFT gaps).
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { CONFIG_DIR_NAME, getAgentDir } from "@earendil-works/pi-coding-agent";
@@ -50,6 +50,7 @@ let tuiRef: { requestRender(): void } | null = null;
 // (agent_end is not final, pi may retry or continue).
 let runStartMs: number | null = null;
 let activeMs = 0;
+let lastRunMs = 0;
 let runTimer: ReturnType<typeof setInterval> | null = null;
 
 const stopRunTimer = (): void => {
@@ -133,6 +134,115 @@ const autoCompactEnabled = (cwd: string): boolean =>
 	readCompactionEnabled(join(getAgentDir(), "settings.json")) ??
 	true;
 
+// Footer preferences: which groups show, which timer mode, which theme.
+// Precedence: defaults, then the /footer state file, then user settings.json,
+// then project settings.json (pi merges those the same way). Anything missing,
+// malformed, or unreadable falls back to the default of showing everything.
+type TimerMode = "session" | "response";
+type FooterTheme = "default" | "mono";
+interface FooterSettings {
+	input: boolean;
+	output: boolean;
+	cacheRead: boolean;
+	cacheWrite: boolean;
+	cacheHit: boolean;
+	rate: boolean;
+	timer: boolean;
+	cost: boolean;
+	context: boolean;
+	timerMode: TimerMode;
+	theme: FooterTheme;
+}
+
+type ItemKey =
+	| "input"
+	| "output"
+	| "cacheRead"
+	| "cacheWrite"
+	| "cacheHit"
+	| "rate"
+	| "timer"
+	| "cost"
+	| "context";
+
+const ITEM_KEYS: ItemKey[] = [
+	"input",
+	"output",
+	"cacheRead",
+	"cacheWrite",
+	"cacheHit",
+	"rate",
+	"timer",
+	"cost",
+	"context",
+];
+const ITEM_LABELS: Record<ItemKey, string> = {
+	input: "↑ input",
+	output: "↓ output",
+	cacheRead: "↺ cache read",
+	cacheWrite: "✎ cache write",
+	cacheHit: "◎ cache hit",
+	rate: "⚡ tok/s",
+	timer: "timer",
+	cost: "$ cost",
+	context: "context bar",
+};
+const TIMER_MODES: TimerMode[] = ["session", "response"];
+const FOOTER_THEMES: FooterTheme[] = ["default", "mono"];
+
+const DEFAULT_SETTINGS: FooterSettings = {
+	input: true,
+	output: true,
+	cacheRead: true,
+	cacheWrite: true,
+	cacheHit: true,
+	rate: true,
+	timer: true,
+	cost: true,
+	context: true,
+	timerMode: "session",
+	theme: "default",
+};
+
+// The /footer command persists here, atomically, inside the agent dir. This
+// is the only file the extension ever writes (see SECURITY.md).
+const STATE_FILE_NAME = "footer-stats-state.json";
+
+const readFooterSettings = (path: string): Partial<FooterSettings> | undefined => {
+	try {
+		const settings = JSON.parse(readFileSync(path, "utf8"));
+		const value = settings?.footerStats;
+		if (typeof value !== "object" || value === null) return undefined;
+		const out: Partial<FooterSettings> = {};
+		for (const key of ITEM_KEYS) {
+			const v = (value as Record<string, unknown>)[key];
+			if (typeof v === "boolean") out[key] = v;
+		}
+		if (TIMER_MODES.includes(value.timerMode as TimerMode)) out.timerMode = value.timerMode;
+		if (FOOTER_THEMES.includes(value.theme as FooterTheme)) out.theme = value.theme;
+		return out;
+	} catch {
+		return undefined;
+	}
+};
+
+const loadSettings = (cwd: string): FooterSettings => ({
+	...DEFAULT_SETTINGS,
+	...readFooterSettings(join(getAgentDir(), STATE_FILE_NAME)),
+	...readFooterSettings(join(getAgentDir(), "settings.json")),
+	...readFooterSettings(join(cwd, CONFIG_DIR_NAME, "settings.json")),
+});
+
+const writeStateFile = (settings: FooterSettings): void => {
+	try {
+		const path = join(getAgentDir(), STATE_FILE_NAME);
+		writeFileSync(`${path}.tmp`, `${JSON.stringify({ footerStats: settings }, null, 2)}\n`);
+		renameSync(`${path}.tmp`, path);
+	} catch {
+		// Persistence is best-effort: a failed write never breaks the footer.
+	}
+};
+
 interface UsageLike {
 	input?: number;
 	output?: number;
@@ -196,10 +306,12 @@ const scanSession = (entries: readonly unknown[]): ScanResult => {
 export default function (pi: ExtensionAPI) {
 	let ctxRef: ExtensionContext | null = null;
 	let autoCompact = true;
+	let settings: FooterSettings = DEFAULT_SETTINGS;
 
 	pi.on("session_start", async (_event, ctx) => {
 		ctxRef = ctx;
 		autoCompact = autoCompactEnabled(ctx.cwd);
+		settings = loadSettings(ctx.cwd);
 
 		// Reset before seeding so rates never mix across sessions and seeding
 		// stays idempotent if session_start fires more than once for one session.
@@ -209,6 +321,7 @@ export default function (pi: ExtensionAPI) {
 		stopRunTimer();
 		runStartMs = null;
 		activeMs = 0;
+		lastRunMs = 0;
 
 		// Seed the rate accumulator from session history. Entries written by
 		// recent pi versions carry message.durationMs (exact); older entries fall
@@ -272,44 +385,67 @@ export default function (pi: ExtensionAPI) {
 						const stats = scanCache.stats;
 						// Segments are grouped: related pairs stay one space apart and
 						// only group boundaries spread across the available width.
+												// mono theme renders every stat in muted color with no bold
+						// accents, keeping the line quiet; default keeps the palette.
+						const mono = settings.theme === "mono";
+						const paint = {
+							fg: (color: string, text: string): string =>
+								theme.fg(mono ? "muted" : color, text),
+						};
 						const groups: string[][] = [];
 						const group = (...items: string[]): void => {
 							groups.push(items);
 						};
-						// All indicators always shown; unknown values render as —
-						group(
-							theme.fg("accent", `↑${fmtTokens(stats.input)}`),
-							theme.fg("success", `↓${fmtTokens(stats.output)}`),
-						);
-						group(
-							theme.fg("muted", `↺ R${fmtTokens(stats.cacheRead)}`),
-							theme.fg("warning", `✎ W${fmtTokens(stats.cacheWrite)}`),
-							stats.cacheHitRate !== undefined
-								? theme.fg(
-										stats.cacheHitRate >= 90
-											? "success"
-											: stats.cacheHitRate >= 50
-												? "warning"
-												: "muted",
-									`◎ CH${stats.cacheHitRate.toFixed(1)}%`,
-								)
-								: theme.fg("muted", "◎ CH—"),
-						);
+						// Groups show unless disabled through footerStats settings;
+						// unknown values within a shown group render as —
+						if (settings.input || settings.output) {
+							const pair: string[] = [];
+							if (settings.input) pair.push(paint.fg("accent", `↑${fmtTokens(stats.input)}`));
+							if (settings.output) pair.push(paint.fg("success", `↓${fmtTokens(stats.output)}`));
+							group(...pair);
+						}
+						if (settings.cacheRead || settings.cacheWrite || settings.cacheHit) {
+							const cacheSegs: string[] = [];
+							if (settings.cacheRead) cacheSegs.push(paint.fg("muted", `↺ R${fmtTokens(stats.cacheRead)}`));
+							if (settings.cacheWrite) cacheSegs.push(paint.fg("warning", `✎ W${fmtTokens(stats.cacheWrite)}`));
+							if (settings.cacheHit) {
+								cacheSegs.push(
+									stats.cacheHitRate !== undefined
+										? paint.fg(
+												stats.cacheHitRate >= 90
+													? "success"
+													: stats.cacheHitRate >= 50
+														? "warning"
+														: "muted",
+												`◎ CH${stats.cacheHitRate.toFixed(1)}%`,
+											)
+										: paint.fg("muted", "◎ CH—"),
+								);
+							}
+							group(...cacheSegs);
+						}
 						const rate = rateText();
-						// Timer: cumulative session working time, plus the current run's elapsed
-						// time while a run is active (braille dots spinner); frozen at the total
-						// while idle (static glyph). Nothing ticks while pi is at rest.
+						// Timer: session mode shows cumulative working time (plus the
+						// current run while active); response mode shows the current
+						// run's elapsed time, then the last run's duration once idle.
 						const running = runStartMs !== null;
-						const elapsed = running ? activeMs + (Date.now() - runStartMs) : activeMs;
+						const elapsed =
+							settings.timerMode === "response"
+								? running
+									? Date.now() - runStartMs
+									: lastRunMs
+								: running
+									? activeMs + (Date.now() - runStartMs)
+									: activeMs;
 						const glyph = running
 							? SPINNER_FRAMES[Math.floor(elapsed / SPINNER_STEP_MS) % SPINNER_FRAMES.length]
 							: SPINNER_IDLE;
 						// Throughput and work time read as one performance pair.
-						group(
-							theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"),
-							theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`),
-						);
-						group(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
+						const perf: string[] = [];
+						if (settings.rate) perf.push(paint.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
+						if (settings.timer) perf.push(paint.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
+						if (perf.length > 0) group(...perf);
+						if (settings.cost) group(paint.fg("mdLink", `$${stats.cost.toFixed(3)}`));
 
 						// Context segment with auto-compact proximity coloring + mini bar
 						const usage = scanCache.usage;
@@ -330,11 +466,12 @@ export default function (pi: ExtensionAPI) {
 						if (percent === null || percent === undefined) filled = 0;
 						filled = Math.min(10, Math.max(0, filled));
 						const bar = "▄".repeat(filled) + "▁".repeat(10 - filled);
-						if (percentValue > 90) group(theme.bold(theme.fg("error", `${bar} ${pctStr}`)));
-						else if (percentValue > 70) group(theme.fg("warning", `${bar} ${pctStr}`));
-						else group(theme.fg("dim", `${bar} ${pctStr}`));
-
-						// Right side: provider + model + thinking level
+						if (settings.context) {
+							if (!mono && percentValue > 90) group(theme.bold(paint.fg("error", `${bar} ${pctStr}`)));
+							else if (!mono && percentValue > 70) group(paint.fg("warning", `${bar} ${pctStr}`));
+							else group(paint.fg("dim", `${bar} ${pctStr}`));
+						}
+// Right side: provider + model + thinking level
 						let rightSide = context.model?.id || "no-model";
 						if (context.model?.reasoning) {
 							const level = context.thinkingLevel || "off";
@@ -424,6 +561,7 @@ export default function (pi: ExtensionAPI) {
 		stopRunTimer();
 		runStartMs = null;
 		activeMs = 0;
+		lastRunMs = 0;
 		tuiRef = null;
 		ctxRef = null;
 	});
@@ -469,9 +607,143 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("agent_settled", async () => {
-		if (runStartMs !== null) activeMs += Date.now() - runStartMs;
+		if (runStartMs !== null) {
+			const delta = Date.now() - runStartMs;
+			activeMs += delta;
+			lastRunMs = delta;
+		}
 		runStartMs = null;
 		stopRunTimer();
 		tuiRef?.requestRender();
+	});
+
+	// /footer command: show or change groups, timer mode, and theme. Changes
+	// persist to the agent-dir state file, so they survive restarts.
+	pi.registerCommand("footer", {
+		description: "Show or change the pi-footer-stats footer: groups, timer mode, theme",
+		handler: async (args, ctx) => {
+			const notify = (message: string, kind: "info" | "error"): void => {
+				ctx.ui.notify(message, kind);
+			};
+			const parts = String(args ?? "").trim().split(/\s+/).filter(Boolean);
+			const [sub, ...rest] = parts;
+			const apply = (next: FooterSettings, message: string): void => {
+				settings = next;
+				writeStateFile(next);
+				tuiRef?.requestRender();
+				notify(message, "info");
+			};
+			if (sub === undefined) {
+				// No arguments: open the checkbox menu. Space toggles the row under
+				// the cursor and applies it immediately, so the footer behind the
+				// menu updates live; up/down move; Enter or Escape closes. Nothing
+				// is discarded on close because every toggle persisted on the spot.
+				await ctx.ui.custom<null>((tui, menuTheme, keybindings, done) => {
+					const rows: Array<{ kind: "item"; key: ItemKey } | { kind: "timer" } | { kind: "theme" }> = [
+						...ITEM_KEYS.map((key) => ({ kind: "item", key })),
+						{ kind: "timer" },
+						{ kind: "theme" },
+					];
+					let cursor = 0;
+					const rowLabel = (row: (typeof rows)[number]): string => {
+						if (row.kind === "item") return `${settings[row.key] ? "[x]" : "[ ]"} ${ITEM_LABELS[row.key]}`;
+						if (row.kind === "timer") return `timer mode: ${settings.timerMode}`;
+						return `theme: ${settings.theme}`;
+					};
+					return {
+						render(width: number): string[] {
+							return [
+								menuTheme.fg("accent", "footer settings"),
+								...rows.map((row, i) =>
+									truncateToWidth(`${cursor === i ? "> " : "  "}${rowLabel(row)}`, width),
+								),
+								truncateToWidth(
+									menuTheme.fg("dim", "space toggles, up/down moves, enter or esc closes"),
+									width,
+								),
+							];
+						},
+						handleInput(data: string): void {
+							if (data === " ") {
+								const row = rows[cursor];
+								if (row.kind === "item") {
+									apply(
+										{ ...settings, [row.key]: !settings[row.key] },
+										`footer: ${ITEM_LABELS[row.key]} ${settings[row.key] ? "hidden" : "shown"}`,
+									);
+								} else if (row.kind === "timer") {
+									const mode: TimerMode = settings.timerMode === "session" ? "response" : "session";
+									apply({ ...settings, timerMode: mode }, `footer: timer mode ${mode}`);
+								} else {
+									const name: FooterTheme = settings.theme === "default" ? "mono" : "default";
+									apply({ ...settings, theme: name }, `footer: theme ${name}`);
+								}
+							} else if (keybindings.matches(data, "tui.select.up") || data === "\x1b[A") {
+								cursor = (cursor + rows.length - 1) % rows.length;
+							} else if (keybindings.matches(data, "tui.select.down") || data === "\x1b[B") {
+								cursor = (cursor + 1) % rows.length;
+							} else if (
+								keybindings.matches(data, "tui.select.confirm") ||
+								data === "\r" ||
+								data === "\n"
+							) {
+								done(null);
+							} else if (
+								keybindings.matches(data, "tui.select.cancel") ||
+								data === "\x1b" ||
+								data === "\x1b\x1b"
+							) {
+								done(null);
+							}
+						},
+						invalidate() {},
+					};
+				});
+				return;
+			}
+			if (sub === "status") {
+				const on = ITEM_KEYS.filter((key) => settings[key]).map((key) => ITEM_LABELS[key]).join(", ");
+				notify(
+					`footer on: ${on || "none"} | timer: ${settings.timerMode} | theme: ${settings.theme}`,
+					"info",
+				);
+				return;
+			}
+			if (sub === "hide" || sub === "show") {
+				const key = rest[0] as ItemKey | undefined;
+				if (key === undefined || !ITEM_KEYS.includes(key)) {
+					notify(`usage: /footer ${sub} <${ITEM_KEYS.join("|")}>`, "error");
+					return;
+				}
+				apply(
+					{ ...settings, [key]: sub === "show" },
+					`footer: ${ITEM_LABELS[key]} ${sub === "show" ? "shown" : "hidden"}`,
+				);
+				return;
+			}
+			if (sub === "timer") {
+				const mode = rest[0] as TimerMode | undefined;
+				if (mode === undefined || !TIMER_MODES.includes(mode)) {
+					notify(`usage: /footer timer <${TIMER_MODES.join("|")}>`, "error");
+					return;
+				}
+				apply({ ...settings, timerMode: mode }, `footer: timer mode ${mode}`);
+				return;
+			}
+			if (sub === "theme") {
+				const name = rest[0] as FooterTheme | undefined;
+				if (name === undefined || !FOOTER_THEMES.includes(name)) {
+					notify(`usage: /footer theme <${FOOTER_THEMES.join("|")}>`, "error");
+					return;
+				}
+				apply({ ...settings, theme: name }, `footer: theme ${name}`);
+				return;
+			}
+			if (sub === "reset") {
+				apply({ ...DEFAULT_SETTINGS }, "footer: reset to defaults");
+				return;
+			}
+			notify("usage: /footer [status|hide|show|timer|theme|reset]", "error");
+		},
 	});
 }

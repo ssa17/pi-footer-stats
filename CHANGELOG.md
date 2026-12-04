@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.4] - 2026-12-04
 
+### Added
+
+- `footerStats` settings: one boolean per item (`input`, `output`,
+  `cacheRead`, `cacheWrite`, `cacheHit`, `rate`, `timer`, `cost`,
+  `context`) in user or project `settings.json`. Project overrides user;
+  missing or malformed values fall back to showing everything. Lets a local
+  model hide just what it never produces, e.g. `"cacheWrite": false`.
+- `/footer` command: `status`, `hide`/`show <item>`, `timer <session|response>`,
+  `theme <default|mono>`, and `reset`. Changes persist atomically to
+  `footer-stats-state.json` in the agent dir and survive restarts; keys set in
+  `settings.json` override the command.
+- `timerMode` preference: `session` (cumulative working time, the default) or
+  `response` (the current run while active, the last run once idle). `theme`
+  preference: `default` palette or `mono`, which renders every stat in muted
+  color with no bold accents.
+
 ### Changed
 
 - The stats line groups related segments one space apart (tokens; cache

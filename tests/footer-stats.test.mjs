@@ -152,7 +152,11 @@ const plainTheme = { fg: (_c, t) => t, bold: (t) => t };
 
 function makeInstance() {
 	const handlers = {};
-	mod.default({ on(name, fn) { (handlers[name] ??= []).push(fn); } });
+	handlers.commands = {};
+	mod.default({
+		on(name, fn) { (handlers[name] ??= []).push(fn); },
+		registerCommand(name, def) { handlers.commands[name] = def; },
+	});
 	return handlers;
 }
 
@@ -688,6 +692,176 @@ const rateFrom = (line) => {
 	await h2.session_start[0]({}, ctx2);
 	const reset = parseWorking(render2());
 	check("timer resets on a new session", reset?.glyph === "·" && reset?.secs === 0, JSON.stringify(reset));
+}
+
+// --- 21. footerStats settings hide groups ---
+{
+	const tmp = mkdtempSync(join(tmpdir(), "pi-agent-test-"));
+	const savedEnv = process.env.PI_CODING_AGENT_DIR;
+	try {
+		const lineWith = async (settingsJson) => {
+			writeFileSync(join(tmp, "settings.json"), settingsJson);
+			process.env.PI_CODING_AGENT_DIR = tmp;
+			const inst = makeInstance();
+			const { ctx, render } = makeCtx([]);
+			await inst.session_start[0]({}, ctx);
+			return render();
+		};
+		const all = await lineWith(JSON.stringify({}));
+		check(
+			"default shows every group",
+			all.includes("↑0") && all.includes("↺ R0") && all.includes("tok/s") && all.includes("$0.000") && /· 0:00/.test(all) && all.includes("(auto)"),
+		);
+		const noTokens = await lineWith(JSON.stringify({ footerStats: { input: false, output: false } }));
+		check("input+output=false hides the token pair", !noTokens.includes("↑") && !noTokens.includes("↓") && noTokens.includes("↺ R0"));
+		const noCache = await lineWith(JSON.stringify({ footerStats: { cacheRead: false, cacheWrite: false, cacheHit: false } }));
+		check("all cache items false hides the cache group", !noCache.includes("↺") && !noCache.includes("◎ CH") && noCache.includes("↑0"));
+		const noPerf = await lineWith(JSON.stringify({ footerStats: { rate: false, timer: false } }));
+		check("rate+timer=false hides the performance pair", !noPerf.includes("tok/s") && !/· 0:00/.test(noPerf) && noPerf.includes("$0.000"));
+		const onlyCost = await lineWith(JSON.stringify({ footerStats: { input: false, output: false, cacheRead: false, cacheWrite: false, cacheHit: false, rate: false, timer: false, context: false } }));
+		check("only cost visible when everything else is off", onlyCost.includes("$0.000") && !onlyCost.includes("↑") && !onlyCost.includes("▄") && !onlyCost.includes("(auto)"));
+		const bad = await lineWith("not json");
+		check("unreadable settings -> every group default", bad.includes("↑0") && bad.includes("↺ R0"));
+	} finally {
+		if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedEnv;
+		rmSync(tmp, { recursive: true });
+	}
+	// project settings override user settings
+	{
+		const proj = mkdtempSync(join(tmpdir(), "pi-proj-test-"));
+		const agent = mkdtempSync(join(tmpdir(), "pi-agent-test2-"));
+		const savedEnv2 = process.env.PI_CODING_AGENT_DIR;
+		try {
+			mkdirSync(join(proj, ".pi"), { recursive: true });
+			writeFileSync(join(proj, ".pi", "settings.json"), JSON.stringify({ footerStats: { input: false } }));
+			writeFileSync(join(agent, "settings.json"), JSON.stringify({ footerStats: { input: true } }));
+			process.env.PI_CODING_AGENT_DIR = agent;
+			const inst = makeInstance();
+			const { ctx, render } = makeCtx([], { cwd: proj });
+			await inst.session_start[0]({}, ctx);
+			check("project footerStats overrides user", !render().includes("↑"));
+		} finally {
+			if (savedEnv2 === undefined) delete process.env.PI_CODING_AGENT_DIR;
+			else process.env.PI_CODING_AGENT_DIR = savedEnv2;
+			rmSync(proj, { recursive: true });
+			rmSync(agent, { recursive: true });
+		}
+	}
+}
+// --- 22. /footer command: toggles, timer mode, theme, persisted state ---
+{
+	const tmp = mkdtempSync(join(tmpdir(), "pi-agent-test-"));
+	const savedEnv = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = tmp;
+	const notes = [];
+	try {
+		const inst = makeInstance();
+		const { ctx, render, renderLines } = makeCtx([]);
+		await inst.session_start[0]({}, ctx);
+		const cmdCtx = {
+		ui: { notify: (msg, kind) => notes.push({ msg, kind }), custom: async () => null },
+	};
+		const cmd = inst.commands.footer;
+		check("footer command registered", typeof cmd?.handler === "function");
+
+		await cmd.handler("status", cmdCtx);
+		check(
+			"status lists groups, timer, theme",
+			notes.at(-1).msg.includes("timer: session") && notes.at(-1).msg.includes("theme: default"),
+			notes.at(-1).msg,
+		);
+		const notesBefore = notes.length;
+		await cmd.handler(undefined, cmdCtx);
+		check("bare /footer with cancel shows nothing", notes.length === notesBefore);
+
+		await cmd.handler("hide cost", cmdCtx);
+		check("hide cost drops the $ segment", !render().includes("$0.000"), render());
+		const state = JSON.parse(readFileSync(join(tmp, "footer-stats-state.json"), "utf8"));
+		check("state file persists the change", state.footerStats.cost === false, JSON.stringify(state.footerStats));
+
+		await cmd.handler("show cost", cmdCtx);
+		check("show cost brings it back", render().includes("$0.000"));
+
+		await cmd.handler("hide cacheWrite", cmdCtx);
+		check("hide cacheWrite drops only the write segment", !render().includes("✎") && render().includes("↺ R0"));
+
+		await cmd.handler("bogus", cmdCtx);
+		check(
+			"unknown subcommand errors",
+			notes.at(-1).kind === "error" && notes.at(-1).msg.includes("usage"),
+			notes.at(-1).msg,
+		);
+
+		// timer modes: two runs of ~1s each
+		inst.agent_start[0]({});
+		advance(1000);
+		inst.agent_settled[0]({});
+		inst.agent_start[0]({});
+		advance(1000);
+		inst.agent_settled[0]({});
+		check("session mode accumulates", render().includes("· 0:02"), render().match(/· [\d:]+/)?.[0]);
+		await cmd.handler("timer response", cmdCtx);
+		check("response mode shows last run only", render().includes("· 0:01"), render().match(/· [\d:]+/)?.[0]);
+
+		// theme mono collapses the palette
+		await cmd.handler("theme mono", cmdCtx);
+		const monoLine = renderLines(130, theme)[1];
+		check("mono theme uses no accent color", !monoLine.includes("\x1b[35m"), monoLine.slice(0, 40));
+
+		// a fresh instance reads the persisted state
+		const inst2 = makeInstance();
+		const { ctx: ctx2, render: render2 } = makeCtx([]);
+		await inst2.session_start[0]({}, ctx2);
+		check("state survives a restart", !render2().includes("✎") && render2().includes("↺ R0") && render2().includes("$0.000"));
+
+		await cmd.handler("reset", cmdCtx);
+		check("reset restores defaults", render().includes("↑0") && notes.at(-1).kind === "info");
+
+		// checkbox menu via ctx.ui.custom
+		let menuComp = null;
+		let menuClosed = null;
+		const keyStub = {
+			matches: (data, id) =>
+				(data === "\r" && id === "tui.select.confirm") ||
+				(data === "\x1b" && id === "tui.select.cancel") ||
+				(data === "\x1b[A" && id === "tui.select.up") ||
+				(data === "\x1b[B" && id === "tui.select.down"),
+		};
+		cmdCtx.ui.custom = (factory) => {
+			menuClosed = new Promise((resolve) => {
+				menuComp = factory({ requestRender() {} }, theme, keyStub, (v) => resolve(v));
+			});
+			return menuClosed;
+		};
+		const menuPromise = cmd.handler("", cmdCtx);
+		const menuLines = menuComp.render(80).join("\n");
+		check(
+			"menu renders checkbox rows",
+			menuLines.includes("[x] ↑ input") && menuLines.includes("[ ] ✎ cache write") === false && menuLines.includes("timer mode: session"),
+			menuLines.slice(0, 80),
+		);
+		menuComp.handleInput(" ");
+		check("space toggles input immediately", !render().includes("↑"));
+		check("checkbox reflects the new state", menuComp.render(80).join("\n").includes("[ ] ↑ input"));
+		menuComp.handleInput("\x1b[B");
+		menuComp.handleInput(" ");
+		check("second row toggles output", !render().includes("↓"));
+		for (let i = 0; i < 8; i++) menuComp.handleInput("\x1b[B");
+		menuComp.handleInput(" ");
+		const midState = JSON.parse(readFileSync(join(tmp, "footer-stats-state.json"), "utf8"));
+		check("timer row cycles the mode", midState.footerStats.timerMode === "response", midState.footerStats.timerMode);
+		menuComp.handleInput("\r");
+		check("enter closes the menu", (await menuClosed) === null);
+		await menuPromise;
+		await cmd.handler("reset", cmdCtx);
+		check("reset after menu restores defaults", render().includes("↑0") && render().includes("↺ R0"));
+
+	} finally {
+		if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = savedEnv;
+		rmSync(tmp, { recursive: true });
+	}
 }
 
 clearTimeout(watchdog);

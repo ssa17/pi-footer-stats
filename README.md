@@ -69,6 +69,63 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
   width, model + provider + thinking right-aligned, graceful truncation on
   narrow terminals
 
+## Settings
+
+Optional. Put a `footerStats` object in `settings.json` (user at
+`~/.pi/agent/settings.json`, or project at `.pi/settings.json`; project wins)
+with one boolean per item. Missing, malformed, or unreadable values fall back
+to showing everything:
+
+```json
+{
+  "footerStats": {
+    "input": true,
+    "output": true,
+    "cacheRead": true,
+    "cacheWrite": true,
+    "cacheHit": true,
+    "rate": true,
+    "timer": true,
+    "cost": true,
+    "context": true,
+    "timerMode": "session",
+    "theme": "default"
+  }
+}
+```
+
+Set an item to `false` to hide just that segment: a local model that never
+writes cache can use `"cacheWrite": false` and keep `cacheRead`. `timerMode`
+picks what the timer counts: `session` (cumulative working time) or `response`
+(the current run while active, the last run once idle). `theme` picks `default`
+(the color palette) or `mono` (every stat in muted color, no bold accents).
+Hiding items never changes the math of the ones that remain. Changes apply on
+the next session start: run `/reload` or restart pi.
+
+## Commands
+
+`/footer` with no arguments opens an interactive checkbox menu. Arrow keys move
+between rows, space toggles the row under the cursor (`[x]`/`[ ]` per item,
+cycling the value for timer mode and theme) and applies it immediately, so the
+footer behind the menu updates live while it stays open. Enter or Escape closes;
+nothing is discarded on close because every toggle persisted on the spot. All
+changes are stored in `~/.pi/agent/footer-stats-state.json` and survive
+restarts. The same actions work as arguments, for scripting or muscle memory:
+
+```
+/footer                  open the interactive menu
+/footer status           list what is on, plus timer mode and theme
+/footer hide cost        hide the $ segment
+/footer hide cacheWrite  hide just the cache-write segment
+/footer show cost        bring it back
+/footer timer response   timer counts the last run instead of the session total
+/footer theme mono       render every stat in muted color
+/footer reset            back to defaults
+```
+
+Keys set in `settings.json` override `/footer`; delete them there to hand
+control back to the command.
+
 ## Behavior & privacy
 
 - One file, no dependencies beyond pi itself, no build step
