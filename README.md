@@ -7,6 +7,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License"></a>
   <a href="https://github.com/ssa17/pi-footer-stats/releases"><img src="https://img.shields.io/github/v/release/ssa17/pi-footer-stats" alt="Release"></a>
   <a href="https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml"><img src="https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+  <a href="https://www.npmjs.com/package/pi-footer-stats"><img src="https://img.shields.io/npm/dm/pi-footer-stats" alt="npm downloads"></a>
 </p>
 
 <p align="center">
@@ -19,11 +20,11 @@
 
 ---
 
-![pi-footer-stats example footer](demo.svg)
+![pi-footer-stats example footer](https://raw.githubusercontent.com/ssa17/pi-footer-stats/main/demo.svg)
 
 ```
 ~/workspace/apps/toolbox (main)
-↑590  ↓2.4k  ↺ R97k  ✎ W1.0k  ◎ CH99.8%  ⚡257 tok/s  $0.058  ▄▁▁▁▁▁▁▁▁▁ 2.6%/1.0M (auto)   (omlx) Qwen4-35B-A3B-oQ4e-mtp • medium
+↑10k  ↓5.4k  ↺ R650k  ✎ W0  ◎ CH98.5%  ⚡77.1 tok/s  $0.000  ▄▁▁▁▁▁▁▁▁▁ 2.5%/1.0M (auto)   (omlx) Qwen4-35B-A3B-oQ4e-mtp • medium
 ```
 
 ## Install
