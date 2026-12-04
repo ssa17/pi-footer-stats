@@ -1,5 +1,5 @@
 name: Bug report
-description: The footer misbehaves — wrong numbers, colors, layout, or it errors
+description: The footer misbehaves: wrong numbers, colors, layout, or it errors
 body:
   - type: input
     id: pi-version
@@ -35,4 +35,4 @@ body:
     id: test-output
     attributes:
       label: Test suite output (optional)
-      description: Output of `node tests/footer-stats.test.mjs` — very helpful for diagnosis
+      description: Output of `node tests/footer-stats.test.mjs`, very helpful for diagnosis

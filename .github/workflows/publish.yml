@@ -5,7 +5,7 @@ name: publish
 # One-time setup on npmjs.com: your package → Settings → Trusted Publisher →
 # GitHub Actions, with owner "ssa17", repo "pi-footer-stats", workflow
 # "publish.yml". Until that is configured, the publish step here will fail
-# (no OIDC trust) — local `npm run release` remains the working path.
+# (no OIDC trust); local `npm run release` remains the working path.
 #
 # Trigger manually from the Actions tab once trusted publishing is set up.
 

@@ -1,16 +1,16 @@
 /**
- * footer-stats — custom pi footer with colored, spread-out session stats.
+ * footer-stats: custom pi footer with colored, spread-out session stats.
  *
  * Line 1: cwd (dim, ~-relative) + git branch + session name
  * Line 2: session stats as colored segments, evenly spread across the width,
  *         with the model name right-aligned. All indicators are always shown;
- *         zero values render as 0 and truly unknown values as —:
+ *         zero values render as 0 and truly unknown values as a placeholder:
  *           ↑ input    (violet)
  *           ↓ output   (green)
  *           ↺ R cache-read (muted)
  *           ✎ W cache-write (yellow)
  *           ◎ CH%       (green >=90, yellow >=50, muted below/unknown)
- *           ⚡ tok/s    (teal — session average generated throughput)
+ *           ⚡ tok/s    (teal: session average generated throughput)
  *           $ cost     (blue)
  *           ▄▄▄▁▁▁▁▁▁▁▁ context bar + %  (dim; yellow >70%; bold red >90%, auto-compact nearing)
  *           "(auto)" suffix when automatic compaction is enabled
@@ -22,10 +22,10 @@
  * message_start/message_end. The fallback matters because some providers/clients
  * deliver a buffered stream in one burst, collapsing the message_start→
  * message_end window to near-zero and inflating the rate. Generated tokens use
- * usage.output only — usage.reasoning is a subset of output per pi-ai's Usage
+ * usage.output only, since usage.reasoning is a subset of output per pi-ai's Usage
  * docs, so adding both would double-count thinking tokens. On session_start the
  * accumulator is reset and re-seeded from session entries (durationMs when
- * present, otherwise entry timestamps — approximate, includes queue/TTFT gaps).
+ * present, otherwise entry timestamps (approximate, includes queue/TTFT gaps).
  */
 
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -353,7 +353,7 @@ export default function (pi: ExtensionAPI) {
 		if (ctx.hasUI) {
 			// The footer renders on every frame; scanning the whole session and
 			// computing context usage is O(session). Cache both, keyed on the
-			// things that actually change them (leaf, entry count, model) — the
+			// things that actually change them (leaf, entry count, model), the
 			// same assumption the built-in footer's getSessionStats() cache uses.
 			let scanCache: { key: string; stats: ScanResult; usage: ReturnType<ExtensionContext["getContextUsage"]> } | null = null;
 			ctx.ui.setFooter((tui, theme, footerData) => {
@@ -543,7 +543,7 @@ export default function (pi: ExtensionAPI) {
 							return renderStats(width);
 						} catch {
 							// Never let a footer bug (e.g. pi API drift on an
-							// untested version) break the TUI — degrade to one
+							// untested version) break the TUI: degrade to one
 							// dim line instead.
 							return [theme.fg("dim", "footer-stats: render error")];
 						}

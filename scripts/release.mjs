@@ -6,7 +6,7 @@
  *   node scripts/release.mjs <version|patch|minor|major> [--dry-run]
  *
  * What it does (in order):
- *   1. Preflight — clean tree on main, synced with origin, gh/npm authenticated,
+ *   1. Preflight: clean tree on main, synced with origin, gh/npm authenticated,
  *      tag not taken, version strictly greater than current
  *   2. Runs the test suite (hard gate)
  *   3. Requires a CHANGELOG.md section for the new version and extracts it
@@ -79,16 +79,16 @@ const tag = `v${next}`;
 step("Preflight");
 if (!shOk("git --version")) fail("git not found");
 if (!shOk("gh --version")) fail("gh CLI not found");
-if (!shOk("gh auth status")) fail("gh not authenticated — run: gh auth login");
-if (!shOk("npm whoami")) fail("npm not authenticated — run: npm login");
+if (!shOk("gh auth status")) fail("gh not authenticated, run: gh auth login");
+if (!shOk("npm whoami")) fail("npm not authenticated, run: npm login");
 
 const branch = sh("git rev-parse --abbrev-ref HEAD");
 if (branch !== "main") fail(`must be on main (currently on ${branch})`);
-if (sh("git status --porcelain") !== "") fail("working tree is not clean — commit or stash first");
+if (sh("git status --porcelain") !== "") fail("working tree is not clean, commit or stash first");
 sh("git fetch -q origin");
 const local = sh("git rev-parse HEAD");
 const remote = sh("git rev-parse origin/main");
-if (local !== remote) fail("local main is not synced with origin/main — push or pull first");
+if (local !== remote) fail("local main is not synced with origin/main, push or pull first");
 if (shOk(`git rev-parse ${tag}`)) fail(`tag ${tag} already exists`);
 console.log(`  releasing ${pkg.name} ${current} → ${next} (tag ${tag})`);
 
@@ -124,12 +124,12 @@ if (!section) fail(`CHANGELOG section for ${next} is empty`);
 console.log(`  found changelog section (${section.split("\n").length} lines)`);
 
 if (dryRun) {
-	step("Dry run — would now:");
+	step("Dry run, would now:");
 	console.log(`  4. npm version ${next} (no git tag), commit "chore(release): ${tag}", tag ${tag}`);
 	console.log("  5. git push origin main --tags");
 	console.log(`  6. gh release create ${tag} --title "${tag}" --notes-file <changelog section>`);
 	console.log("  7. npm publish, poll until live");
-	console.log("\n✔ dry run complete — nothing was changed");
+	console.log("\n✔ dry run complete: nothing was changed");
 	process.exit(0);
 }
 
@@ -190,7 +190,7 @@ if (published) {
 			latest = "";
 		}
 		if (latest === next) break;
-		process.stdout.write(`  latest=${latest || "?"} — validating...`);
+		process.stdout.write(`  latest=${latest || "?"}, validating...`);
 		await new Promise((r) => setTimeout(r, 20000));
 		console.log("\r" + " ".repeat(50) + "\r");
 	}
@@ -200,7 +200,7 @@ if (published) {
 		console.log(`  github: https://github.com/${sh("git config --get remote.origin.url").replace(/\.git$/, "").split("github.com:")[1] || "ssa17/pi-footer-stats"}/releases/tag/${tag}`);
 		console.log(`  install: pi install npm:${pkg.name}`);
 	} else {
-		console.log(`\n⚠ publish accepted but latest is still "${latest}" — validation may still be running.`);
+		console.log(`\n⚠ publish accepted but latest is still "${latest}". Validation may still be running.`);
 		console.log(`  Check with: npm view ${pkg.name} dist-tags`);
 	}
 }

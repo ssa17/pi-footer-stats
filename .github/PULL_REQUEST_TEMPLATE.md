@@ -10,9 +10,9 @@
 
 ## Checklist
 
-- [ ] `node tests/footer-stats.test.mjs` passes — and new behavior has new assertions
+- [ ] `node tests/footer-stats.test.mjs` passes, and new behavior has new assertions
 - [ ] User-visible changes have a CHANGELOG.md entry under a new `## [X.Y.Z]` heading
 - [ ] No new dependencies, no network, no writes, no tools (see SECURITY.md scope)
-- [ ] Public pi extension APIs only — no pi-internal imports
+- [ ] Public pi extension APIs only, no pi-internal imports
 - [ ] Render path still degrades gracefully on errors
 - [ ] Terminal-glyph safety checked (no ambiguous-width glyphs adjacent to spaces)

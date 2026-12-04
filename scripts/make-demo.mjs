@@ -4,7 +4,7 @@
  *
  * Runs extensions/footer-stats.ts through its actual render path (mock
  * ctx/theme/footerData), captures the ANSI-colored lines it produces, and
- * converts them to SVG tspans — so the README image is guaranteed to match
+ * converts them to SVG tspans, so the README image is guaranteed to match
  * the shipped code's layout, spacing, and segment order.
  *
  * Usage:

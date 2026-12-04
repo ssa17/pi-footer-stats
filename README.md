@@ -33,13 +33,13 @@
 
 ## Install
 
-**Requirement:** [pi](https://github.com/earendil-works/pi) installed — via
+**Requirement:** [pi](https://github.com/earendil-works/pi) installed, via
 Homebrew (`brew install pi-coding-agent`), the managed installer, or npm.
 That's it for the extension too: no npm login, no dependencies, no build step.
 
 | Method | Command | Updates |
 | --- | --- | --- |
-| **npm (recommended)** | `pi install npm:pi-footer-stats` | automatic — pi checks the registry at startup; new changelog entries show under **Extension Updates** |
+| **npm (recommended)** | `pi install npm:pi-footer-stats` | automatic; pi checks the registry at startup; new changelog entries show under **Extension Updates** |
 | git source | `pi install https://github.com/ssa17/pi-footer-stats` | `pi update --extensions` (tracks `main`; pin with `@v0.1.0`) |
 | manual / symlink | see [CONTRIBUTING.md](CONTRIBUTING.md#dev-setup) | you manage it |
 
@@ -49,25 +49,25 @@ pi install npm:pi-footer-stats
 
 Then `/reload` (or restart pi) and the footer replaces the built-in one.
 
-- **Remove** — `pi remove npm:pi-footer-stats`
-- **Pin a version** — `pi install npm:pi-footer-stats@0.1.0`
+- **Remove**: `pi remove npm:pi-footer-stats`
+- **Pin a version**: `pi install npm:pi-footer-stats@0.1.0`
 
 ## What you get
 
-- **Cumulative session stats** — `↑` input, `↓` output, `↺ R` cache reads,
+- **Cumulative session stats**: `↑` input, `↓` output, `↺ R` cache reads,
   `✎ W` cache writes, `$` cost, each in its own color
 - **`◎ CH`** cache-hit rate, color-coded (green ≥90 / yellow ≥50 / gray)
-- **`⚡` tokens/second** — average generation throughput **for the current
-  session** — not a model benchmark: it reflects the model, hardware, and
+- **`⚡` tokens/second**: average generation throughput **for the current
+  session**, not a model benchmark: it reflects the model, hardware, and
   load of this session. Measured with pi's per-message monotonic timing
   (`durationMs`); reasoning tokens never double-counted
-- **Work timer** — `⠋ 0:42`: time the agent has spent working this session.
+- **Work timer**: `⠋ 0:42`: time the agent has spent working this session.
   While a run is active the braille dots spinner pi's own loaders use cycles
   (~10 steps/second) and the number includes the current run; when idle it
   freezes at the session total (`· 1:03`) and never ticks while at rest
-- **Context bar** — `▄▁▁▁▁▁▁▁▁▁`, one cell per 1%, dim → yellow >70% →
+- **Context bar**: `▄▁▁▁▁▁▁▁▁▁`, one cell per 1%, dim → yellow >70% →
   **bold red >90%** as auto-compact nears, with `(auto)` when enabled
-- **Stable layout** — every enabled indicator always shown (`0`/`—`
+- **Stable layout**: every enabled indicator always shown (`0`/`—`
   placeholders), related stats grouped (tokens; cache reads, writes, hit rate;
   throughput + work time) one space apart with only group boundaries spreading
   across the width, model + provider + thinking right-aligned, graceful
@@ -149,11 +149,11 @@ live in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Community
 
-- 🐛 [Issues](https://github.com/ssa17/pi-footer-stats/issues) — bug reports and feature requests (templates provided)
-- 💬 [Discussions](https://github.com/ssa17/pi-footer-stats/discussions) — questions and ideas
+- 🐛 [Issues](https://github.com/ssa17/pi-footer-stats/issues), bug reports and feature requests (templates provided)
+- 💬 [Discussions](https://github.com/ssa17/pi-footer-stats/discussions), questions and ideas
 - 🔒 [Security policy](SECURITY.md)
 - 🤝 [Contributing guide](CONTRIBUTING.md)
 
 ## License
 
-MIT — see [LICENSE](LICENSE). History in [CHANGELOG.md](CHANGELOG.md).
+MIT. See [LICENSE](LICENSE). History in [CHANGELOG.md](CHANGELOG.md).

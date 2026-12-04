@@ -11,7 +11,7 @@
  * resolved from: FOOTER_STATS_TEST_MODULES (test hook) → the agent dir's
  * managed install → npm's global root (CI). Import aliases for the bare
  * package specifiers are set up explicitly, then the extension is driven with
- * mock ctx/theme/footerData — no TUI required.
+ * mock ctx/theme/footerData: no TUI required.
  * Exits non-zero on any failure so it can gate future edits.
  */
 
@@ -21,7 +21,7 @@ import { homedir, tmpdir } from "node:os";
 import { execSync } from "node:child_process";
 
 // The agent dir can be relocated via PI_CODING_AGENT_DIR (--agent-dir sets it
-// at startup) — respect it so tests work on machines with a custom config
+// at startup); respect it so tests work on machines with a custom config
 // location. Captured at load, before tests mutate the env for their own cases.
 const expandTilde = (p) => (p === "~" || p.startsWith("~/")) ? join(homedir(), p.slice(1)) : p;
 const AGENT_DIR = process.env.PI_CODING_AGENT_DIR
@@ -71,7 +71,7 @@ function resolvePiRuntime() {
 	let globalRoot = null;
 	try {
 		const out = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
-		// npm may emit extra lines (warnings/notices) — the path is the last one.
+		// npm may emit extra lines (warnings/notices); the path is the last one.
 		globalRoot = out.trim().split("\n").pop().trim();
 	} catch {
 		// npm unavailable
@@ -318,7 +318,7 @@ const rateFrom = (line) => {
 
 // --- 5d. invalid durationMs values fall back to the wall clock -------------
 // A bad value must never poison the accumulator (Infinity duration would make
-// totalMs permanent-Inf and freeze the rate at —) nor produce a bogus rate.
+// totalMs permanent-Inf and freeze the rate at its placeholder) nor produce a bogus rate.
 {
 	const h = makeInstance();
 	const { ctx, render } = makeCtx([]);
