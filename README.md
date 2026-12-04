@@ -72,10 +72,24 @@ truncation, render guard); exits non-zero on failure. The suite respects
 
 ## Releasing
 
-1. Bump `version` in `package.json` (semver)
-2. Add an entry to [CHANGELOG.md](CHANGELOG.md)
-3. `git commit`, then `git tag vX.Y.Z && git push origin main --tags`
-4. `gh release create vX.Y.Z` with notes from the changelog entry
+One command does everything — test gate, changelog validation, version bump,
+git tag + push, GitHub Release (notes extracted from the changelog section),
+npm publish, and a wait for npm's validation to complete:
+
+```bash
+# add the CHANGELOG entry first (the script refuses to release without it):
+#   ## [0.2.0] - YYYY-MM-DD
+#   ### Added
+#   - ...
+
+npm run release 0.2.0        # or: npm run release patch|minor|major
+npm run release 0.2.0 -- --dry-run   # preview the plan, change nothing
+```
+
+Requirements: `git`, `gh` (authenticated), `npm` (logged in), pi installed
+locally (the test gate needs it). If npm publish hits an interactive 2FA
+prompt, the script finishes everything else and tells you the one command to
+run in your terminal.
 
 ## License
 
