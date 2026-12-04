@@ -15,10 +15,10 @@
  * Output: demo.svg (repo root). Regenerate after footer changes.
  */
 
-import { readFileSync, writeFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, existsSync, mkdtempSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { execSync } from "node:child_process";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -51,6 +51,9 @@ function resolveRuntime() {
 }
 
 const rt = resolveRuntime();
+
+// Hermetic settings: never pick up the developer's real settings or state.
+process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-footer-demo-"));
 const { createJiti } = await import(join(rt.jiti, "lib", "jiti.mjs"));
 const jiti = createJiti(import.meta.url, {
 	alias: {
@@ -93,7 +96,10 @@ const percent = (contextTokens / contextWindow) * 100;
 // --- render through the REAL component ------------------------------------
 
 const handlers = {};
-mod.default({ on(name, fn) { (handlers[name] ??= []).push(fn); } });
+mod.default({
+	on(name, fn) { (handlers[name] ??= []).push(fn); },
+	registerCommand() {},
+});
 
 // theme emitting real ANSI SGR codes (semantic name -> code, as pi themes do)
 const CODE = { accent: 35, success: 32, warning: 33, error: 31, muted: 90, dim: 2, bashMode: 36, mdLink: 34 };

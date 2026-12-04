@@ -134,6 +134,11 @@ const watchdog = setTimeout(() => {
 	console.error(`\nFAIL: suite exceeded the ${WATCHDOG_MS / 1000}s watchdog`);
 	process.exit(1);
 }, WATCHDOG_MS);
+
+// Hermetic agent dir: the suite must never read the developer's real
+// settings or /footer state file.
+const SUITE_AGENT_DIR = mkdtempSync(join(tmpdir(), "pi-footer-suite-"));
+process.env.PI_CODING_AGENT_DIR = SUITE_AGENT_DIR;
 let failures = 0;
 const check = (name, cond, detail) => {
 	console.log(`${cond ? "PASS" : "FAIL"}: ${name}${detail ? ` (${detail})` : ""}`);
@@ -865,5 +870,6 @@ const rateFrom = (line) => {
 }
 
 clearTimeout(watchdog);
+rmSync(SUITE_AGENT_DIR, { recursive: true, force: true });
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
