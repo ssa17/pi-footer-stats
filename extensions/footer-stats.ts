@@ -61,13 +61,14 @@ const stopRunTimer = (): void => {
 const elapsedRunMs = (): number =>
 	runStartMs !== null ? Date.now() - runStartMs : lastRunMs;
 
-// Spinner frames for the working timer: a block bar sweeping left-to-right
-// and draining back, in the same block-element family as the context bar.
-// All glyphs measure 1 column in pi-tui's visibleWidth. The bar steps every
+// Spinner frames for the working timer: the same braille "dots" frames pi-tui's
+// own Loader component ships (DEFAULT_FRAMES in pi-tui/components/loader.js).
+// Host-blessed: pi renders these everywhere it shows a spinner. All frames
+// measure 1 column in pi-tui's visibleWidth. The bar steps every
 // SPINNER_STEP_MS while a run is active; the duration text still changes
 // once per second.
-const SPINNER_FRAMES = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█", "▉", "▊", "▋", "▌", "▍", "▎"];
-const SPINNER_IDLE = "▁";
+const SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER_IDLE = "·";
 const SPINNER_STEP_MS = 100;
 
 // Generated tokens = usage.output only. usage.reasoning is a subset of output
@@ -286,8 +287,9 @@ export default function (pi: ExtensionAPI) {
 						}
 						const rate = rateText();
 						segs.push(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
-						// Working timer: block-bar spinner sweeps while the agent runs;
-						// freezes to a flat ▁ at the final duration on settle.
+						// Working timer: braille dots spinner (pi-tui Loader frames)
+						// sweeps while the agent runs; freezes to a dot at the final
+						// duration on settle.
 						const elapsed = elapsedRunMs();
 						const glyph =
 							runStartMs !== null

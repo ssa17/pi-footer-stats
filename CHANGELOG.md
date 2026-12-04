@@ -20,11 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The run timer now renders as a block-bar spinner (`▏▎▍▌▋▊▉█`, sweeping
-  ~10 steps per second) instead of the word `working`, freezing to a flat `▁`
-  at the final duration after the run settles. All glyphs are block elements
-  that measure one column in `visibleWidth` (same family as the context bar),
-  so layout math is unchanged. 78 assertions.
+- The run timer now renders as a braille dots spinner (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, the
+  same frames pi-tui's own Loader ships, ~10 steps per second) instead of the
+  word `working`, freezing to a `·` at the final duration after the run
+  settles. All frames measure one column in `visibleWidth`, so layout math is
+  unchanged. 78 assertions.
 
 ## [0.1.2] - 2026-12-04
 

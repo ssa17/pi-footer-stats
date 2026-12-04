@@ -24,7 +24,7 @@
 
 ```
 ~/workspace/apps/toolbox (main)
-↑10k  ↓5.4k  ↺ R650k  ✎ W0  ◎ CH98.5%  ⚡77.1 tok/s  ▏ 0:42  $0.000  ▄▁▁▁▁▁▁▁▁▁ 2.5%/1.0M (auto)   (omlx) Qwen4-35B-A3B-oQ4e-mtp • medium
+↑10k  ↓5.4k  ↺ R650k  ✎ W0  ◎ CH98.5%  ⚡77.1 tok/s  ⠋ 0:42  $0.000  ▄▁▁▁▁▁▁▁▁▁ 2.5%/1.0M (auto)   (omlx) Qwen4-35B-A3B-oQ4e-mtp • medium
 ```
 
 ## Install
@@ -57,9 +57,9 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
   session** — not a model benchmark: it reflects the model, hardware, and
   load of this session. Measured with pi's per-message monotonic timing
   (`durationMs`); reasoning tokens never double-counted
-- **Run timer** — `▏ 0:42`: elapsed time of the current agent run. While pi
-  is generating a block bar sweeps back and forth (`▏▎▍▌▋▊▉█`, ~10 steps/second)
-  and it freezes at the final duration once the run settles
+- **Run timer** — `⠋ 0:42`: elapsed time of the current agent run. While pi
+  is generating, the same braille dots spinner pi's own loaders use cycles at
+  ~10 steps/second, and it freezes at the final duration once the run settles
 - **Context bar** — `▄▁▁▁▁▁▁▁▁▁`, one cell per 1%, dim → yellow >70% →
   **bold red >90%** as auto-compact nears, with `(auto)` when enabled
 - **Stable layout** — every indicator always shown (`0`/`—` placeholders),

@@ -24,8 +24,9 @@ git; see README.md.
    the release script).
 6. **Token math** — generated tokens = `usage.output` only; pi-ai documents
    `reasoning` as a subset of `output` (summing both double-counts).
-7. **Glyph safety** — block elements (`▄▁█░`) only; ambiguous-width glyphs
-   (`▰▱`) lose adjacent spaces in some terminal fonts.
+7. **Glyph safety** — block elements (`▄▁█░`) and the braille dots spinner
+   frames (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, the same set pi-tui's Loader ships) only;
+   ambiguous-width glyphs (`▰▱`) lose adjacent spaces in some terminal fonts.
 8. **Width math** — use pi-tui `visibleWidth` (ANSI-aware; `⚡` = 2 columns);
    never raw string length for layout.
 
