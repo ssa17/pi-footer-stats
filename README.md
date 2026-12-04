@@ -1,6 +1,8 @@
 <p align="center">
   <b>pi footer-stats</b><br>
-  Colored session stats, a tokens/second average, and a context-window progress bar for <a href="https://github.com/earendil-works/pi">pi</a>.
+  Colored session stats, tokens/second, a work timer, and a context-window
+  progress bar for <a href="https://github.com/earendil-works/pi">pi</a>, all
+  customizable with <code>/footer</code>.
 </p>
 
 <p align="center">
@@ -13,6 +15,8 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#what-you-get">What you get</a> ·
+  <a href="#settings">Settings</a> ·
+  <a href="#commands">Commands</a> ·
   <a href="#behavior--privacy">Behavior &amp; privacy</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -63,11 +67,11 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
   freezes at the session total (`· 1:03`) and never ticks while at rest
 - **Context bar** — `▄▁▁▁▁▁▁▁▁▁`, one cell per 1%, dim → yellow >70% →
   **bold red >90%** as auto-compact nears, with `(auto)` when enabled
-- **Stable layout** — every indicator always shown (`0`/`—` placeholders),
-  related stats grouped (tokens; cache reads, writes, hit rate; throughput +
-  work time) one space apart with only group boundaries spreading across the
-  width, model + provider + thinking right-aligned, graceful truncation on
-  narrow terminals
+- **Stable layout** — every enabled indicator always shown (`0`/`—`
+  placeholders), related stats grouped (tokens; cache reads, writes, hit rate;
+  throughput + work time) one space apart with only group boundaries spreading
+  across the width, model + provider + thinking right-aligned, graceful
+  truncation on narrow terminals
 
 ## Settings
 
@@ -129,8 +133,10 @@ control back to the command.
 ## Behavior & privacy
 
 - One file, no dependencies beyond pi itself, no build step
-- **Read-only**: session state and two settings files (user + project, for
-  the `(auto)` flag). No network, no writes, no tools, no credentials
+- **Read-only footprint**: reads session state and three config files (user
+  settings, project settings, and its own state file); the only write is its
+  own `footer-stats-state.json` in the agent dir, written atomically when you
+  change preferences. No network, no tools, no credentials
 - **Degrades gracefully**: a render error (e.g. pi API drift on an untested
   version) collapses to one dim line instead of breaking the TUI
 - Tested with **pi 1.8.0**; uses only public extension APIs
