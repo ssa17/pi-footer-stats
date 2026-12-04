@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is stopped on settle and on `dispose`, so an idle footer never wakes the
   process.
 
+## [0.1.4] - 2026-12-04
+
+### Added
+
 - `footerStats` settings: one boolean per item (`input`, `output`,
   `cacheRead`, `cacheWrite`, `cacheHit`, `rate`, `timer`, `cost`,
   `context`) in user or project `settings.json`. Project overrides user;
