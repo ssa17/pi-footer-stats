@@ -119,7 +119,21 @@ const mod = await jiti.import(join(import.meta.dirname, "..", "extensions", "foo
 
 // --- test scaffolding ------------------------------------------------------
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Controllable clock: tests advance a fake offset instead of sleeping, so the
+// suite runs in ~1s instead of burning real seconds on wall-clock windows.
+const realDateNow = Date.now.bind(Date);
+let clockOffsetMs = 0;
+Date.now = () => realDateNow() + clockOffsetMs;
+const advance = (ms) => {
+	clockOffsetMs += ms;
+};
+
+// Fail fast: a hung interval or timer must end the suite, not stall CI.
+const WATCHDOG_MS = 20_000;
+const watchdog = setTimeout(() => {
+	console.error(`\nFAIL: suite exceeded the ${WATCHDOG_MS / 1000}s watchdog`);
+	process.exit(1);
+}, WATCHDOG_MS);
 let failures = 0;
 const check = (name, cond, detail) => {
 	console.log(`${cond ? "PASS" : "FAIL"}: ${name}${detail ? ` (${detail})` : ""}`);
@@ -189,7 +203,7 @@ const rateFrom = (line) => {
 	check("fresh session shows — rate", rateFrom(render()) === "—");
 
 	h.message_start[0]({ message: { role: "assistant" } });
-	await sleep(200);
+	advance(200);
 	// output=100 INCLUDES reasoning=40; double-counting would yield ~700 tok/s
 	h.message_end[0]({ message: { role: "assistant", usage: { output: 100, reasoning: 40 } } });
 	const rate = parseFloat(rateFrom(render()));
@@ -235,7 +249,7 @@ const rateFrom = (line) => {
 	]);
 	await h.session_start[0]({}, a.ctx);
 	h.message_start[0]({ message: { role: "assistant" } });
-	await sleep(50);
+	advance(50);
 	h.message_end[0]({ message: { role: "assistant", usage: { output: 500 } } });
 
 	const b = makeCtx([], { percent: null, tokens: null });
@@ -253,7 +267,7 @@ const rateFrom = (line) => {
 	h.message_end[0]({ message: { role: "assistant", usage: { output: 0 } } }); // zero tokens skipped
 	h.message_start[0]({ message: { role: "assistant" } });
 	h.message_start[0]({ message: { role: "assistant" } }); // aborted start overwritten, no corruption
-	await sleep(100);
+	advance(100);
 	h.message_end[0]({ message: { role: "assistant", usage: { output: 50 } } });
 	const rate = parseFloat(rateFrom(render()));
 	check("zero-token and aborted-start cases safe", Math.abs(rate - 500) / 500 < 0.3, `got ${rate}, expected ~500`);
@@ -265,7 +279,7 @@ const rateFrom = (line) => {
 	const { ctx, render } = makeCtx([]);
 	await h.session_start[0]({}, ctx);
 	h.message_start[0]({ message: { role: "assistant" } });
-	await sleep(200);
+	advance(200);
 	// Wall window ≈200ms would give ~500 tok/s; durationMs=1000 must win → ~100.
 	h.message_end[0]({ message: { role: "assistant", usage: { output: 100 }, durationMs: 1000 } });
 	const rate = parseFloat(rateFrom(render()));
@@ -273,7 +287,7 @@ const rateFrom = (line) => {
 
 	// Invalid durationMs falls back to the wall window (started ~now → small).
 	h.message_start[0]({ message: { role: "assistant" } });
-	await sleep(100);
+	advance(100);
 	h.message_end[0]({ message: { role: "assistant", usage: { output: 50 }, durationMs: 0 } });
 	const rate2 = parseFloat(rateFrom(render()));
 	check("non-positive durationMs falls back to wall clock", Number.isFinite(rate2) && rate2 > 0, `got ${rate2}`);
@@ -303,7 +317,7 @@ const rateFrom = (line) => {
 	const bad = [Number.NaN, Number.POSITIVE_INFINITY, -1000, "1000", null, undefined];
 	for (const value of bad) {
 		h.message_start[0]({ message: { role: "assistant" } });
-		await sleep(50);
+		advance(50);
 		h.message_end[0]({ message: { role: "assistant", usage: { output: 100 }, durationMs: value } });
 		const rate = parseFloat(rateFrom(render()));
 		check(
@@ -650,7 +664,7 @@ const rateFrom = (line) => {
 
 	h.agent_start[0]({});
 	const before = parseWorking(render());
-	await sleep(1500);
+	advance(1500);
 	const after = parseWorking(render());
 	check("run time advances while running", after && before && after.secs > before.secs, `${before?.secs}s -> ${after?.secs}s`);
 	check("running glyph is a spinner frame", after && ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].includes(after.glyph), after?.glyph);
@@ -658,7 +672,7 @@ const rateFrom = (line) => {
 	h.agent_settled[0]({});
 	const settled1 = parseWorking(render());
 	check("idle glyph after settle", settled1?.glyph === "·", settled1?.glyph);
-	await sleep(1500);
+	advance(1500);
 	const settled2 = parseWorking(render());
 	check("session clock advances after settle", settled2 && settled1 && settled2.secs > settled1.secs, `${settled1?.secs}s -> ${settled2?.secs}s`);
 
@@ -671,5 +685,6 @@ const rateFrom = (line) => {
 	check("timer resets on a new session", reset?.glyph === "·" && reset?.secs === 0, JSON.stringify(reset));
 }
 
+clearTimeout(watchdog);
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);
 process.exit(failures === 0 ? 0 : 1);
