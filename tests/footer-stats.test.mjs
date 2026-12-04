@@ -650,7 +650,7 @@ const rateFrom = (line) => {
 	);
 }
 
-// --- 20. timer: run time while running, session time while idle ---
+// --- 20. timer: cumulative working time, frozen while idle ---
 {
 	const parseWorking = (line) => {
 		const m = line.match(/([⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏·]) (\d+):(\d{2})/);
@@ -663,18 +663,23 @@ const rateFrom = (line) => {
 	check("fresh session timer shows idle glyph at 0:00", fresh?.glyph === "·" && fresh?.secs === 0, JSON.stringify(fresh));
 
 	h.agent_start[0]({});
-	const before = parseWorking(render());
 	advance(1500);
-	const after = parseWorking(render());
-	check("run time advances while running", after && before && after.secs > before.secs, `${before?.secs}s -> ${after?.secs}s`);
-	check("running glyph is a spinner frame", after && ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].includes(after.glyph), after?.glyph);
+	const running = parseWorking(render());
+	check("run time advances while running", running && running.secs >= 1, JSON.stringify(running));
+	check("running glyph is a spinner frame", running && ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"].includes(running.glyph), running?.glyph);
 
 	h.agent_settled[0]({});
 	const settled1 = parseWorking(render());
 	check("idle glyph after settle", settled1?.glyph === "·", settled1?.glyph);
-	advance(1500);
-	const settled2 = parseWorking(render());
-	check("session clock advances after settle", settled2 && settled1 && settled2.secs > settled1.secs, `${settled1?.secs}s -> ${settled2?.secs}s`);
+	advance(2000);
+	const stillIdle = parseWorking(render());
+	check("timer frozen while idle", stillIdle && settled1 && stillIdle.secs === settled1.secs, `${settled1?.secs}s vs ${stillIdle?.secs}s`);
+
+	h.agent_start[0]({});
+	advance(1000);
+	h.agent_settled[0]({});
+	const cumulative = parseWorking(render());
+	check("working time accumulates across runs", cumulative && settled1 && cumulative.secs === settled1.secs + 1, `${settled1?.secs}s -> ${cumulative?.secs}s`);
 
 	// a fresh session resets the timer
 	await h.session_shutdown[0]({}, {});

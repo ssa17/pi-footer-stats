@@ -22,8 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The run timer now renders as a braille dots spinner (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, the
   same frames pi-tui's own Loader ships, ~10 steps per second) instead of the
-  word `working`. While idle the same segment shows overall session time with
-  a static `·`, ticking once per second. All frames measure one column in
+  word `working`. The segment counts cumulative session working time: while idle
+  it freezes at the session total with a static `·`, so the number never
+  moves while pi is at rest. All frames measure one column in
   `visibleWidth`, so layout math is unchanged. 78 assertions.
 
 ## [0.1.2] - 2026-12-04
