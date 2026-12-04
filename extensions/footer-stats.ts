@@ -16,14 +16,16 @@
  *           "(auto)" suffix when automatic compaction is enabled
  * Line 3: any other extension statuses via ctx.ui.setStatus() (dim)
  *
- * Token rate: exact wall time between message_start/message_end per assistant
- * message. message_start fires when the provider response headers arrive (after
- * connection setup and internal retries) and message_end when the stream is
- * finalized, so this measures pure generation throughput. Generated tokens use
+ * Token rate: per assistant message, pi-ai's `message.durationMs` (monotonic,
+ * measured inside pi-ai's AssistantMessageEventStream from stream creation to
+ * `done`) is the primary time source, falling back to wall time between
+ * message_start/message_end. The fallback matters because some providers/clients
+ * deliver a buffered stream in one burst, collapsing the message_start→
+ * message_end window to near-zero and inflating the rate. Generated tokens use
  * usage.output only — usage.reasoning is a subset of output per pi-ai's Usage
  * docs, so adding both would double-count thinking tokens. On session_start the
- * accumulator is reset and re-seeded from session entry timestamps
- * (approximate, includes queue/TTFT gaps).
+ * accumulator is reset and re-seeded from session entries (durationMs when
+ * present, otherwise entry timestamps — approximate, includes queue/TTFT gaps).
  */
 
 import { readFileSync } from "node:fs";
@@ -169,18 +171,26 @@ export default function (pi: ExtensionAPI) {
 		totalMs = 0;
 		turnStartMs = null;
 
-		// Seed the rate accumulator from session history (approximate).
+		// Seed the rate accumulator from session history. Entries written by
+		// recent pi versions carry message.durationMs (exact); older entries fall
+		// back to entry-timestamp gaps (approximate, includes queue/TTFT gaps).
 		let prevTs: number | null = null;
 		for (const raw of ctx.sessionManager.getEntries()) {
 			const entry = raw as {
 				type?: string;
 				timestamp?: string;
-				message?: { role?: string; usage?: UsageLike };
+				message?: { role?: string; usage?: UsageLike; durationMs?: number };
 			};
 			const ts = entry.timestamp ? Date.parse(entry.timestamp) : Number.NaN;
 			if (entry.type === "message" && entry.message?.role === "assistant") {
 				const tokens = generatedTokens(entry.message.usage);
-				if (tokens > 0 && !Number.isNaN(ts) && prevTs !== null && ts > prevTs) {
+				const durMs = entry.message.durationMs;
+				if (typeof durMs === "number" && Number.isFinite(durMs) && durMs > 0) {
+					if (tokens > 0) {
+						totalTokens += tokens;
+						totalMs += durMs;
+					}
+				} else if (tokens > 0 && !Number.isNaN(ts) && prevTs !== null && ts > prevTs) {
 					totalTokens += tokens;
 					totalMs += ts - prevTs;
 				}
@@ -356,12 +366,20 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	pi.on("message_end", async (event) => {
-		if ((event.message as { role?: string } | undefined)?.role !== "assistant") return;
-		if (turnStartMs === null) return;
-		const elapsedMs = Date.now() - turnStartMs;
-		const tokens = generatedTokens(
-			(event.message as { usage?: UsageLike }).usage,
-		);
+		const message = event.message as
+			| { role?: string; usage?: UsageLike; durationMs?: number }
+			| undefined;
+		if (message?.role !== "assistant") return;
+		// Prefer pi-ai's monotonic durationMs: some streams are delivered in one
+		// burst after completion, collapsing the wall-time window between
+		// message_start/message_end to near-zero (which would inflate the rate).
+		const wallMs = turnStartMs === null ? 0 : Date.now() - turnStartMs;
+		const durMs = message.durationMs;
+		const elapsedMs =
+			typeof durMs === "number" && Number.isFinite(durMs) && durMs > 0
+				? durMs
+				: wallMs;
+		const tokens = generatedTokens(message.usage);
 		turnStartMs = null;
 		if (tokens > 0 && elapsedMs > 0) {
 			totalTokens += tokens;

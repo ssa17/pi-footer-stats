@@ -259,6 +259,126 @@ const rateFrom = (line) => {
 	check("zero-token and aborted-start cases safe", Math.abs(rate - 500) / 500 < 0.3, `got ${rate}, expected ~500`);
 }
 
+// --- 5b. durationMs is the primary time source (burst-delivered streams) ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	h.message_start[0]({ message: { role: "assistant" } });
+	await sleep(200);
+	// Wall window ≈200ms would give ~500 tok/s; durationMs=1000 must win → ~100.
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 100 }, durationMs: 1000 } });
+	const rate = parseFloat(rateFrom(render()));
+	check("durationMs overrides collapsed wall clock", Math.abs(rate - 100) / 100 < 0.25, `got ${rate}, expected ~100`);
+
+	// Invalid durationMs falls back to the wall window (started ~now → small).
+	h.message_start[0]({ message: { role: "assistant" } });
+	await sleep(100);
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 50 }, durationMs: 0 } });
+	const rate2 = parseFloat(rateFrom(render()));
+	check("non-positive durationMs falls back to wall clock", Number.isFinite(rate2) && rate2 > 0, `got ${rate2}`);
+}
+
+// --- 5c. seeding prefers durationMs over timestamp gaps ---
+{
+	const h = makeInstance();
+	// Timestamp gap says 10s (→100 tok/s); durationMs says 5s (→200 tok/s).
+	const entries = [
+		{ type: "message", timestamp: iso(10000), message: { role: "user" } },
+		{ type: "message", timestamp: iso(0), message: { role: "assistant", usage: { output: 1000 }, durationMs: 5000 } },
+	];
+	const { ctx, render } = makeCtx(entries);
+	await h.session_start[0]({}, ctx);
+	const r = parseFloat(rateFrom(render()));
+	check("seeded rate uses durationMs when present", Math.abs(r - 200) <= 2, `got ${r}, expected ~200`);
+}
+
+// --- 5d. invalid durationMs values fall back to the wall clock -------------
+// A bad value must never poison the accumulator (Infinity duration would make
+// totalMs permanent-Inf and freeze the rate at —) nor produce a bogus rate.
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	const bad = [Number.NaN, Number.POSITIVE_INFINITY, -1000, "1000", null, undefined];
+	for (const value of bad) {
+		h.message_start[0]({ message: { role: "assistant" } });
+		await sleep(50);
+		h.message_end[0]({ message: { role: "assistant", usage: { output: 100 }, durationMs: value } });
+		const rate = parseFloat(rateFrom(render()));
+		check(
+			`invalid durationMs ${String(value)} falls back to wall clock`,
+			Number.isFinite(rate) && rate > 0,
+			`got ${rateFrom(render())}`,
+		);
+	}
+}
+
+// --- 5e. durationMs alone suffices: message_end without message_start ------
+// pi can finalize a message the extension never saw start (buffered burst,
+// missed event ordering); durationMs must still count it.
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2000 } });
+	const rate = parseFloat(rateFrom(render()));
+	check("durationMs-only message_end counts (no message_start needed)", Math.abs(rate - 100) / 100 < 0.25, `got ${rate}, expected ~100`);
+}
+
+// --- 5f. durationMs on non-assistant messages never affects the accumulator -
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	h.message_end[0]({ message: { role: "toolResult", usage: { output: 999 }, durationMs: 5000 } });
+	h.message_end[0]({ message: { role: "user", usage: { output: 999 }, durationMs: 5000 } });
+	check("non-assistant durationMs ignored", rateFrom(render()) === "—");
+}
+
+// --- 5g. mixed seeding: durationMs and timestamp-gap entries combine --------
+// An entry with durationMs must use ONLY that (its ts gap must not double-
+// count); legacy entries without it fall back to the ts gap. 1000 tok / 5000 ms
+// + 500 tok / 5000 ms = 1500 / 10s = 150 tok/s.
+{
+	const h = makeInstance();
+	const entries = [
+		{ type: "message", timestamp: iso(20000), message: { role: "user" } },
+		{ type: "message", timestamp: iso(15000), message: { role: "assistant", usage: { output: 1000 }, durationMs: 5000 } },
+		{ type: "message", timestamp: iso(10000), message: { role: "assistant", usage: { output: 500 } } },
+	];
+	const { ctx, render } = makeCtx(entries);
+	await h.session_start[0]({}, ctx);
+	const r1 = parseFloat(rateFrom(render()));
+	await h.session_start[0]({}, ctx);
+	const r2 = parseFloat(rateFrom(render()));
+	check("mixed seeding combines durationMs + ts-gap entries", Math.abs(r1 - 150) <= 2, `got ${r1}, expected ~150`);
+	check("mixed re-seed is idempotent", r1 === r2, `${r1} vs ${r2}`);
+}
+
+// --- 5h. the original omlx failure: every stream burst-delivered ------------
+// Regression fixture for the 449-vs-94 tok/s bug: three assistant messages
+// whose message_start→message_end wall windows are ~0 (the provider delivered
+// each finished stream in one burst), with real durations 4s/1s/5s.
+// Pre-fix behavior: windows ~0ms → tokens dropped or rate wildly inflated.
+// Correct behavior: Σtokens / ΣdurationMs = 1000 / 10s = 100 tok/s.
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+	const msgs = [
+		{ output: 400, durationMs: 4000 },
+		{ output: 100, durationMs: 1000 },
+		{ output: 500, durationMs: 5000 },
+	];
+	for (const m of msgs) {
+		h.message_start[0]({ message: { role: "assistant" } });
+		h.message_end[0]({ message: { role: "assistant", usage: { output: m.output }, durationMs: m.durationMs } });
+	}
+	const rate = parseFloat(rateFrom(render()));
+	check("burst-delivered session rates from durationMs sum", Math.abs(rate - 100) / 100 < 0.1, `got ${rate}, expected ~100`);
+}
+
 // --- 6. layout: all indicators always present ---
 {
 	const h = makeInstance();

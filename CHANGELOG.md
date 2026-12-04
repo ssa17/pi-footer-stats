@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `⚡` tok/s could be badly inflated when the provider's stream is delivered in
+  one burst after completion (observed against omlx: a 720 ms generation
+  produced an 8 ms `message_start`→`message_end` window, and a session averaged
+  449 tok/s instead of the true ~94). The rate now uses pi-ai's monotonic
+  `message.durationMs` as the primary time source, falling back to the
+  wall-clock window for messages without it (invalid values — non-finite,
+  non-positive, non-numeric — fall back too, so they can never poison the
+  accumulator). History seeding likewise prefers `durationMs` over
+  entry-timestamp gaps. Regression suite extended with burst-delivery,
+  missing-`message_start`, invalid-value, and mixed-seeding cases.
+
 ## [0.1.1] - 2026-12-04
 
 ### Changed

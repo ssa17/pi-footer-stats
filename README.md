@@ -55,8 +55,8 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
 - **`◎ CH`** cache-hit rate, color-coded (green ≥90 / yellow ≥50 / gray)
 - **`⚡` tokens/second** — average generation throughput **for the current
   session** — not a model benchmark: it reflects the model, hardware, and
-  load of this session. Pure streaming time; reasoning tokens never
-  double-counted
+  load of this session. Measured with pi's per-message monotonic timing
+  (`durationMs`); reasoning tokens never double-counted
 - **Context bar** — `▄▁▁▁▁▁▁▁▁▁`, one cell per 1%, dim → yellow >70% →
   **bold red >90%** as auto-compact nears, with `(auto)` when enabled
 - **Stable layout** — every indicator always shown (`0`/`—` placeholders),
