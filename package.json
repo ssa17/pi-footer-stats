@@ -14,5 +14,16 @@
     "footer",
     "stats",
     "tokens-per-second"
-  ]
+  ],
+  "files": [
+    "extensions",
+    "tests",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "scripts": {
+    "test": "node tests/footer-stats.test.mjs",
+    "prepublishOnly": "npm test"
+  }
 }
