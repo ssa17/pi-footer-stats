@@ -284,16 +284,18 @@ export default function (pi: ExtensionAPI) {
 						group(
 							theme.fg("muted", `↺ R${fmtTokens(stats.cacheRead)}`),
 							theme.fg("warning", `✎ W${fmtTokens(stats.cacheWrite)}`),
+							stats.cacheHitRate !== undefined
+								? theme.fg(
+										stats.cacheHitRate >= 90
+											? "success"
+											: stats.cacheHitRate >= 50
+												? "warning"
+												: "muted",
+									`◎ CH${stats.cacheHitRate.toFixed(1)}%`,
+								)
+								: theme.fg("muted", "◎ CH—"),
 						);
-						if (stats.cacheHitRate !== undefined) {
-							const color =
-								stats.cacheHitRate >= 90 ? "success" : stats.cacheHitRate >= 50 ? "warning" : "muted";
-							group(theme.fg(color, `◎ CH${stats.cacheHitRate.toFixed(1)}%`));
-						} else {
-							group(theme.fg("muted", "◎ CH—"));
-						}
 						const rate = rateText();
-						group(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
 						// Timer: cumulative session working time, plus the current run's elapsed
 						// time while a run is active (braille dots spinner); frozen at the total
 						// while idle (static glyph). Nothing ticks while pi is at rest.
@@ -302,7 +304,11 @@ export default function (pi: ExtensionAPI) {
 						const glyph = running
 							? SPINNER_FRAMES[Math.floor(elapsed / SPINNER_STEP_MS) % SPINNER_FRAMES.length]
 							: SPINNER_IDLE;
-						group(theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
+						// Throughput and work time read as one performance pair.
+						group(
+							theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"),
+							theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`),
+						);
 						group(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
 
 						// Context segment with auto-compact proximity coloring + mini bar

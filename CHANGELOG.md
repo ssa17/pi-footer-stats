@@ -20,9 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The stats line groups related pairs (input+output tokens, cache reads+writes)
-  one space apart; only group boundaries spread across the width, so the row
-  packs tighter and truncates later on narrow terminals.
+- The stats line groups related segments one space apart (tokens; cache
+  reads, writes, and hit rate; throughput plus work time); only group
+  boundaries spread across the width, so the row packs tighter and truncates
+  later on narrow terminals.
 - The run timer now renders as a braille dots spinner (`⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏`, the
   same frames pi-tui's own Loader ships, ~10 steps per second) instead of the
   word `working`. The segment counts cumulative session working time: while idle
