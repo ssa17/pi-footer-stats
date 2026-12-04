@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is stopped on settle and on `dispose`, so an idle footer never wakes the
   process.
 
+## [0.1.4] - 2026-12-04
+
+### Changed
+
+- The run timer now renders as a quarter-circle spinner (`◐◓◑◒`, one step per
+  second) instead of the word `working`, freezing to a static `◔` at the final
+  duration after the run settles. All glyphs are geometric shapes that measure
+  one column in `visibleWidth`, so layout math is unchanged. 78 assertions.
+
 ## [0.1.2] - 2026-12-04
 
 ### Fixed

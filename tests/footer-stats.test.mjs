@@ -636,35 +636,39 @@ const rateFrom = (line) => {
 	);
 }
 
-// --- 20. working timer: fresh, advances while running, frozen after settle ---
+// --- 20. working timer: fresh spinner, advances while running, frozen after settle ---
 {
 	const parseWorking = (line) => {
-		const m = line.match(/working (\d+):(\d{2})/);
-		return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : -1;
+		const m = line.match(/([◐◓◑◒◔]) (\d+):(\d{2})/);
+		return m ? { glyph: m[1], secs: parseInt(m[2], 10) * 60 + parseInt(m[3], 10) } : null;
 	};
 	const h = makeInstance();
 	const { ctx, render } = makeCtx([]);
 	await h.session_start[0]({}, ctx);
-	check("fresh session timer shows 0:00", /working 0:00/.test(render()), render().match(/working [\d:]+/)?.[0]);
+	const fresh = parseWorking(render());
+	check("fresh session timer shows idle glyph at 0:00", fresh?.glyph === "◔" && fresh?.secs === 0, JSON.stringify(fresh));
 
 	h.agent_start[0]({});
 	const before = parseWorking(render());
 	await sleep(1500);
 	const after = parseWorking(render());
-	check("timer advances while running", after > before, `${before}s -> ${after}s`);
+	check("timer advances while running", after && before && after.secs > before.secs, `${before?.secs}s -> ${after?.secs}s`);
+	check("running glyph is a spinner frame", after && ["◐", "◓", "◑", "◒"].includes(after.glyph), after?.glyph);
 
 	h.agent_settled[0]({});
 	const frozen1 = parseWorking(render());
 	await sleep(1200);
 	const frozen2 = parseWorking(render());
-	check("timer frozen after settle", frozen1 >= 0 && frozen1 === frozen2, `${frozen1}s vs ${frozen2}s`);
+	check("timer frozen after settle", frozen1 && frozen2 && frozen1.secs === frozen2.secs && frozen1.secs > 0, `${frozen1?.secs}s vs ${frozen2?.secs}s`);
+	check("idle glyph after settle", frozen1?.glyph === "◔", frozen1?.glyph);
 
 	// a fresh session resets the timer
 	await h.session_shutdown[0]({}, {});
 	const h2 = makeInstance();
 	const { ctx: ctx2, render: render2 } = makeCtx([]);
 	await h2.session_start[0]({}, ctx2);
-	check("timer resets on a new session", /working 0:00/.test(render2()));
+	const reset = parseWorking(render2());
+	check("timer resets on a new session", reset?.glyph === "◔" && reset?.secs === 0, JSON.stringify(reset));
 }
 
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);

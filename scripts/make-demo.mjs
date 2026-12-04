@@ -182,7 +182,7 @@ const legend = [
 	[480, 170, "#56d364", "◎ cache-hit rate"],
 	[950, 170, "#63d9a8", "⚡ session tok/s"],
 	[26, 220, "#58a6ff", "$ session cost"],
-	[480, 220, "#a78bfa", "working run timer"],
+	[480, 220, "#a78bfa", "◔ working run timer"],
 	[950, 220, "#8a8fa3", "▄▁ context bar · 1%/cell"],
 ];
 

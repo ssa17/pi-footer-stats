@@ -60,6 +60,12 @@ const stopRunTimer = (): void => {
 const elapsedRunMs = (): number =>
 	runStartMs !== null ? Date.now() - runStartMs : lastRunMs;
 
+// Spinner frames for the working timer: quadrant circles cycling while the
+// agent runs, frozen to a static quarter when idle. All glyphs measure 1
+// column in pi-tui's visibleWidth (geometric shapes, not emoji).
+const SPINNER_FRAMES = ["◐", "◓", "◑", "◒"];
+const SPINNER_IDLE = "◔";
+
 // Generated tokens = usage.output only. usage.reasoning is a subset of output
 // (pi-ai Usage docs: "output already includes these tokens"), so summing both
 // would double-count thinking tokens.
@@ -276,9 +282,14 @@ export default function (pi: ExtensionAPI) {
 						}
 						const rate = rateText();
 						segs.push(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
-						// Working timer: elapsed run time, live while running and
-						// frozen at the last duration once the agent settles.
-						segs.push(theme.fg("accent", `working ${formatDuration(elapsedRunMs())}`));
+						// Working timer: quadrant spinner ticks while the agent runs;
+						// freezes to a static quarter at the final duration on settle.
+						const elapsed = elapsedRunMs();
+						const glyph =
+							runStartMs !== null
+								? SPINNER_FRAMES[Math.floor(elapsed / 1000) % SPINNER_FRAMES.length]
+								: SPINNER_IDLE;
+						segs.push(theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
 						segs.push(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
 
 						// Context segment with auto-compact proximity coloring + mini bar
