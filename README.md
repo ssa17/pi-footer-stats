@@ -22,10 +22,23 @@ Replaces the built-in footer via `ctx.ui.setFooter()` and shows:
 
 ## Install on another machine
 
-1. Copy `extensions/footer-stats.ts` to `~/.pi/agent/extensions/`
-   (create the directory if needed — it is auto-discovered).
-2. Optionally copy `tests/footer-stats.test.mjs` to `~/.pi/agent/tests/`.
-3. Restart pi, or run `/reload` inside a session.
+Symlinks are recommended so edits to the repo apply live (pi canonicalizes
+extension paths and aliases all `@earendil-works/*` imports itself, so bare
+specifiers resolve regardless of file location):
+
+```bash
+git clone https://github.com/ssa17/pi-footer-stats.git ~/workspace/apps/pi-footer-stats
+mkdir -p ~/.pi/agent/extensions ~/.pi/agent/tests
+ln -s ~/workspace/apps/pi-footer-stats/extensions/footer-stats.ts \
+      ~/.pi/agent/extensions/footer-stats.ts
+ln -s ~/workspace/apps/pi-footer-stats/tests/footer-stats.test.mjs \
+      ~/.pi/agent/tests/footer-stats.test.mjs
+```
+
+(Or just copy the two files instead of symlinking — copying loses the live
+edit link.)
+
+Then restart pi, or run `/reload` inside a session.
 
 ## Verify
 
@@ -37,6 +50,11 @@ node ~/.pi/agent/tests/footer-stats.test.mjs
 lifecycle, usage totals, context-bar fill, color thresholds, and layout
 truncation. Exits non-zero on failure. The test resolves the active pi install
 from `~/.pi/agent/install/current-version`, so it survives pi upgrades.
+
+## Development
+
+Edit `extensions/footer-stats.ts` here, run the test suite, then commit and
+push. On machines using symlinks the change applies after `/reload`.
 
 ## Notes
 
