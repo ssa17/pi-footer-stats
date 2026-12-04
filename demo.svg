@@ -18,7 +18,7 @@
     <circle cx="26" cy="180" r="6" fill="#56d364"/>
     <text x="42" y="185" fill="#e6e6f0">◎ cache-hit rate</text>
     <circle cx="330" cy="180" r="6" fill="#63d9a8"/>
-    <text x="346" y="185" fill="#e6e6f0">⚡ tok/s average</text>
+    <text x="346" y="185" fill="#e6e6f0">⚡ session tok/s</text>
     <circle cx="640" cy="180" r="6" fill="#58a6ff"/>
     <text x="656" y="185" fill="#e6e6f0">$ session cost</text>
     <circle cx="950" cy="180" r="6" fill="#8a8fa3"/>

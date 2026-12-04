@@ -42,6 +42,8 @@ node tests/footer-stats.test.mjs
 ```
 
 - **Required for every change** — the suite must pass before you commit
+- Coverage: rate accuracy, session lifecycle, usage totals, bar fill, color
+  thresholds, truncation, render guard
 - New behavior needs new assertions. The suite drives the extension with mock
   `ctx` / `theme` / `footerData` — no TUI needed
 - Keep it layout-agnostic: it must work from a checkout, an npm-installed
@@ -64,6 +66,36 @@ node tests/footer-stats.test.mjs
   heading (the release script reads it as the release notes)
 - Maintainers cut releases with `npm run release` — contributors don't need
   to publish
+
+## Releasing (maintainers)
+
+One command does everything — test gate, changelog validation, version bump,
+git tag + push, GitHub Release (notes extracted from the changelog section),
+npm publish, and a wait for npm's validation to complete:
+
+```bash
+# add the CHANGELOG entry first (the script refuses to release without it):
+#   ## [0.2.0] - YYYY-MM-DD
+#   ### Added
+#   - ...
+
+npm run release 0.2.0        # or: npm run release patch|minor|major
+npm run release 0.2.0 -- --dry-run   # preview the plan, change nothing
+```
+
+Requirements: `git`, `gh` (authenticated), `npm` (logged in), pi installed
+locally (the test gate needs it). If npm publish hits an interactive 2FA
+prompt, the script finishes everything else and tells you the one command to
+run in your terminal.
+
+**Optional — CI publishing with provenance:** `.github/workflows/publish.yml`
+publishes from GitHub Actions with an npm provenance attestation (trusted
+publishing). One-time setup on npmjs.com: package → Settings → Trusted
+Publisher → GitHub Actions (owner `ssa17`, repo `pi-footer-stats`, workflow
+`publish.yml`). Until configured, local `npm run release` is the working path.
+
+After publishing, regenerate the README visual if the footer changed:
+`node scripts/make-demo.mjs`.
 
 ## Questions
 

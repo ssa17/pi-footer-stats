@@ -13,8 +13,6 @@
   <a href="#install">Install</a> ·
   <a href="#what-you-get">What you get</a> ·
   <a href="#behavior--privacy">Behavior &amp; privacy</a> ·
-  <a href="#development">Development</a> ·
-  <a href="#releasing">Releasing</a> ·
   <a href="SECURITY.md">Security</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
@@ -61,8 +59,10 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
 - **Cumulative session stats** — `↑` input, `↓` output, `↺ R` cache reads,
   `✎ W` cache writes, `$` cost, each in its own color
 - **`◎ CH`** cache-hit rate, color-coded (green ≥90 / yellow ≥50 / gray)
-- **`⚡` tokens/second** — session-average *generation* throughput (pure
-  streaming time; reasoning tokens never double-counted)
+- **`⚡` tokens/second** — average generation throughput **for the current
+  session** — not a model benchmark: it reflects the model, hardware, and
+  load of this session. Pure streaming time; reasoning tokens never
+  double-counted
 - **Context bar** — `▄▁▁▁▁▁▁▁▁▁`, one cell per 1%, dim → yellow >70% →
   **bold red >90%** as auto-compact nears, with `(auto)` when enabled
 - **Stable layout** — every indicator always shown (`0`/`—` placeholders),
@@ -81,44 +81,8 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
 
 ## Development
 
-```bash
-node tests/footer-stats.test.mjs
-```
-
-58 assertions (rate accuracy, lifecycle, totals, bar fill, color thresholds,
-truncation, render guard); exits non-zero on failure. The suite respects
-`PI_CODING_AGENT_DIR`, resolves the pi runtime from the managed install or
-npm's global root, and loads the extension relative to itself — so it works
-from a checkout, an npm-installed package, or a symlinked agent dir.
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for ground rules and dev setup.
-
-## Releasing
-
-One command does everything — test gate, changelog validation, version bump,
-git tag + push, GitHub Release (notes extracted from the changelog section),
-npm publish, and a wait for npm's validation to complete:
-
-```bash
-# add the CHANGELOG entry first (the script refuses to release without it):
-#   ## [0.2.0] - YYYY-MM-DD
-#   ### Added
-#   - ...
-
-npm run release 0.2.0        # or: npm run release patch|minor|major
-npm run release 0.2.0 -- --dry-run   # preview the plan, change nothing
-```
-
-Requirements: `git`, `gh` (authenticated), `npm` (logged in), pi installed
-locally (the test gate needs it). If npm publish hits an interactive 2FA
-prompt, the script finishes everything else and tells you the one command to
-run in your terminal.
-
-**Optional — CI publishing with provenance:** `.github/workflows/publish.yml`
-publishes from GitHub Actions with an npm provenance attestation (trusted
-publishing). One-time setup on npmjs.com: package → Settings → Trusted
-Publisher → GitHub Actions (owner `ssa17`, repo `pi-footer-stats`, workflow
-`publish.yml`). Until configured, local `npm run release` is the working path.
+Setup, ground rules, and the regression suite (which CI runs on every push)
+live in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Community
 
