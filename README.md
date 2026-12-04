@@ -2,8 +2,11 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 ![Release](https://img.shields.io/github/v/release/ssa17/pi-footer-stats)
+![Tests](https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml/badge.svg)
 
 Custom [pi](https://github.com/earendil-works/pi) footer: colored session stats, a tokens/second average, and a context-window progress bar.
+
+![pi-footer-stats example footer](demo.svg)
 
 ```
 ~/workspace/apps/toolbox (main)
@@ -59,6 +62,7 @@ Symlinks apply edits live — pi canonicalizes extension paths and aliases all
 - **Degrades gracefully**: a render error (e.g. pi API drift on an untested
   version) collapses to one dim line instead of breaking the TUI
 - Tested with **pi 1.8.0**; uses only public extension APIs
+- Security policy: [SECURITY.md](SECURITY.md)
 
 ## Development
 
@@ -90,6 +94,12 @@ Requirements: `git`, `gh` (authenticated), `npm` (logged in), pi installed
 locally (the test gate needs it). If npm publish hits an interactive 2FA
 prompt, the script finishes everything else and tells you the one command to
 run in your terminal.
+
+**Optional — CI publishing with provenance:** `.github/workflows/publish.yml`
+publishes from GitHub Actions with an npm provenance attestation (trusted
+publishing). One-time setup on npmjs.com: package → Settings → Trusted
+Publisher → GitHub Actions (owner `ssa17`, repo `pi-footer-stats`, workflow
+`publish.yml`). Until configured, local `npm run release` is the working path.
 
 ## License
 

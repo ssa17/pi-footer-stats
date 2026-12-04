@@ -1,0 +1,33 @@
+name: publish
+
+# Optional CI publishing with npm provenance attestation (trusted publishing).
+#
+# One-time setup on npmjs.com: your package → Settings → Trusted Publisher →
+# GitHub Actions, with owner "ssa17", repo "pi-footer-stats", workflow
+# "publish.yml". Until that is configured, the publish step here will fail
+# (no OIDC trust) — local `npm run release` remains the working path.
+#
+# Trigger manually from the Actions tab once trusted publishing is set up.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write # OIDC token for trusted publishing + provenance
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: "https://registry.npmjs.org"
+      - name: Install pi (test gate)
+        run: npm install -g @earendil-works/pi-coding-agent
+      - name: Run regression suite
+        run: node tests/footer-stats.test.mjs
+      - name: Publish with provenance
+        run: npm publish --provenance

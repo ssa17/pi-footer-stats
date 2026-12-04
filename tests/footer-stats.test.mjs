@@ -1,18 +1,24 @@
 #!/usr/bin/env node
 /**
- * Regression tests for the footer-stats extension (~/.pi/agent/extensions/footer-stats.ts).
+ * Regression tests for the footer-stats extension.
  *
- * Run:  node ~/.pi/agent/tests/footer-stats.test.mjs
+ * Run:  node tests/footer-stats.test.mjs   (from the repo/package root, or via
+ *       the symlinked copy at ~/.pi/agent/tests/)
  *
- * Loads the extension through pi's own jiti (resolved from install/current-version,
- * falling back to the newest release dir) with import aliases for the bare package
- * specifiers, then drives it with mock ctx/theme/footerData — no TUI required.
+ * The extension is resolved relative to THIS file (../extensions/footer-stats.ts),
+ * so the suite works from a git checkout, an npm-installed pi package, or a
+ * symlinked agent dir. The pi runtime (jiti + @earendil-works packages) is
+ * resolved from: FOOTER_STATS_TEST_MODULES (test hook) → the agent dir's
+ * managed install → npm's global root (CI). Import aliases for the bare
+ * package specifiers are set up explicitly, then the extension is driven with
+ * mock ctx/theme/footerData — no TUI required.
  * Exits non-zero on any failure so it can gate future edits.
  */
 
 import { readdirSync, existsSync, readFileSync, mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
+import { execSync } from "node:child_process";
 
 // The agent dir can be relocated via PI_CODING_AGENT_DIR (--agent-dir sets it
 // at startup) — respect it so tests work on machines with a custom config
@@ -22,8 +28,18 @@ const AGENT_DIR = process.env.PI_CODING_AGENT_DIR
 	? expandTilde(process.env.PI_CODING_AGENT_DIR)
 	: join(homedir(), ".pi", "agent");
 
-// --- resolve the active pi install dynamically ---------------------------
+// --- resolve the pi runtime (jiti + @earendil-works packages) -------------
 function resolvePiModules() {
+	// Test hook: explicit modules dir wins (used to verify fallback paths).
+	const override = process.env.FOOTER_STATS_TEST_MODULES;
+	if (override) {
+		if (!existsSync(join(override, "jiti")))
+			throw new Error(`FOOTER_STATS_TEST_MODULES=${override} lacks jiti.`);
+		console.log(`Testing against override modules dir (${override})`);
+		return override;
+	}
+
+	// 1. Managed install under the agent dir (current-version, newest fallback).
 	const releasesDir = join(AGENT_DIR, "install", "releases");
 	let version = null;
 	try {
@@ -40,18 +56,34 @@ function resolvePiModules() {
 		}
 		version = versions[versions.length - 1] ?? null;
 	}
-	if (!version) {
-		throw new Error(
-			`No pi install found under ${AGENT_DIR}/install/releases.\n` +
-			`These tests need a pi installation; if your pi config lives elsewhere, set PI_CODING_AGENT_DIR.`,
-		);
+	if (version) {
+		const modules = join(releasesDir, version, "node_modules");
+		if (existsSync(join(modules, "jiti")) && existsSync(join(modules, "@earendil-works", "pi-coding-agent"))) {
+			console.log(`Testing against pi ${version} (${modules})`);
+			return modules;
+		}
 	}
-	const modules = join(releasesDir, version, "node_modules");
-	if (!existsSync(join(modules, "jiti"))) {
-		throw new Error(`pi install at ${modules} is incomplete (missing jiti).`);
+
+	// 2. npm-global install (e.g. CI runners: npm i -g @earendil-works/pi-coding-agent).
+	try {
+		const globalRoot = execSync("npm root -g", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+		if (
+			existsSync(join(globalRoot, "jiti")) &&
+			existsSync(join(globalRoot, "@earendil-works", "pi-coding-agent"))
+		) {
+			console.log(`Testing against npm-global pi install (${globalRoot})`);
+			return globalRoot;
+		}
+	} catch {
+		// npm not available — fall through to the error
 	}
-	console.log(`Testing against pi ${version} (${modules})`);
-	return modules;
+
+	throw new Error(
+		`No pi install found (checked ${AGENT_DIR}/install/releases and npm's global root).\n` +
+		`These tests need a pi installation: use the managed installer, or\n` +
+		`  npm install -g @earendil-works/pi-coding-agent\n` +
+		`If your pi config lives elsewhere, set PI_CODING_AGENT_DIR.`,
+	);
 }
 
 const MODULES = resolvePiModules();
@@ -62,7 +94,9 @@ const jiti = createJiti(import.meta.url, {
 		"@earendil-works/pi-tui": join(MODULES, "@earendil-works", "pi-tui", "dist", "index.js"),
 	},
 });
-const mod = await jiti.import(join(AGENT_DIR, "extensions", "footer-stats.ts"));
+// Resolve the extension relative to THIS file, so the suite works from a git
+// checkout, an npm-installed pi package, or a symlinked agent dir alike.
+const mod = await jiti.import(join(import.meta.dirname, "..", "extensions", "footer-stats.ts"));
 
 // --- test scaffolding ------------------------------------------------------
 

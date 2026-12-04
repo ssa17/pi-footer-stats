@@ -20,7 +20,8 @@
     "tests",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "SECURITY.md"
   ],
   "scripts": {
     "test": "node tests/footer-stats.test.mjs",

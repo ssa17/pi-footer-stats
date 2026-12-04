@@ -1,0 +1,26 @@
+name: Feature request
+description: Suggest a new stat, indicator, or behavior change
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: What are you trying to see or do that the footer doesn't cover?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: How would you like it to look/behave? A mock footer line is great.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Constraints acknowledged
+      options:
+        - label: I understand the footer must stay one line tall and degrade gracefully
+          required: true
+        - label: I understand it stays read-only (no network, writes, or tools)
+          required: true

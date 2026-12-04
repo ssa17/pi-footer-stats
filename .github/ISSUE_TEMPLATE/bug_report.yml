@@ -1,0 +1,38 @@
+name: Bug report
+description: The footer misbehaves — wrong numbers, colors, layout, or it errors
+body:
+  - type: input
+    id: pi-version
+    attributes:
+      label: pi version
+      placeholder: "1.8.0"
+    validations:
+      required: true
+  - type: input
+    id: package-version
+    attributes:
+      label: pi-footer-stats version
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you expected vs. what you saw. Paste the footer line if it's a display issue.
+      placeholder: |
+        Expected: ...
+        Saw: ...
+    validations:
+      required: true
+  - type: input
+    id: terminal
+    attributes:
+      label: Terminal + font
+      description: Glyph rendering issues are usually font-related (see README notes)
+      placeholder: "iTerm2 + Menlo"
+  - type: textarea
+    id: test-output
+    attributes:
+      label: Test suite output (optional)
+      description: Output of `node tests/footer-stats.test.mjs` — very helpful for diagnosis
