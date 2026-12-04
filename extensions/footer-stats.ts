@@ -270,21 +270,30 @@ export default function (pi: ExtensionAPI) {
 							scanCache = { key: cacheKey, stats: scanSession(entries), usage: context.getContextUsage() };
 						}
 						const stats = scanCache.stats;
-						const segs: string[] = [];
+						// Segments are grouped: related pairs stay one space apart and
+						// only group boundaries spread across the available width.
+						const groups: string[][] = [];
+						const group = (...items: string[]): void => {
+							groups.push(items);
+						};
 						// All indicators always shown; unknown values render as —
-						segs.push(theme.fg("accent", `↑${fmtTokens(stats.input)}`));
-						segs.push(theme.fg("success", `↓${fmtTokens(stats.output)}`));
-						segs.push(theme.fg("muted", `↺ R${fmtTokens(stats.cacheRead)}`));
-						segs.push(theme.fg("warning", `✎ W${fmtTokens(stats.cacheWrite)}`));
+						group(
+							theme.fg("accent", `↑${fmtTokens(stats.input)}`),
+							theme.fg("success", `↓${fmtTokens(stats.output)}`),
+						);
+						group(
+							theme.fg("muted", `↺ R${fmtTokens(stats.cacheRead)}`),
+							theme.fg("warning", `✎ W${fmtTokens(stats.cacheWrite)}`),
+						);
 						if (stats.cacheHitRate !== undefined) {
 							const color =
 								stats.cacheHitRate >= 90 ? "success" : stats.cacheHitRate >= 50 ? "warning" : "muted";
-							segs.push(theme.fg(color, `◎ CH${stats.cacheHitRate.toFixed(1)}%`));
+							group(theme.fg(color, `◎ CH${stats.cacheHitRate.toFixed(1)}%`));
 						} else {
-							segs.push(theme.fg("muted", "◎ CH—"));
+							group(theme.fg("muted", "◎ CH—"));
 						}
 						const rate = rateText();
-						segs.push(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
+						group(theme.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
 						// Timer: cumulative session working time, plus the current run's elapsed
 						// time while a run is active (braille dots spinner); frozen at the total
 						// while idle (static glyph). Nothing ticks while pi is at rest.
@@ -293,8 +302,8 @@ export default function (pi: ExtensionAPI) {
 						const glyph = running
 							? SPINNER_FRAMES[Math.floor(elapsed / SPINNER_STEP_MS) % SPINNER_FRAMES.length]
 							: SPINNER_IDLE;
-						segs.push(theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
-						segs.push(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
+						group(theme.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
+						group(theme.fg("mdLink", `$${stats.cost.toFixed(3)}`));
 
 						// Context segment with auto-compact proximity coloring + mini bar
 						const usage = scanCache.usage;
@@ -315,9 +324,9 @@ export default function (pi: ExtensionAPI) {
 						if (percent === null || percent === undefined) filled = 0;
 						filled = Math.min(10, Math.max(0, filled));
 						const bar = "▄".repeat(filled) + "▁".repeat(10 - filled);
-						if (percentValue > 90) segs.push(theme.bold(theme.fg("error", `${bar} ${pctStr}`)));
-						else if (percentValue > 70) segs.push(theme.fg("warning", `${bar} ${pctStr}`));
-						else segs.push(theme.fg("dim", `${bar} ${pctStr}`));
+						if (percentValue > 90) group(theme.bold(theme.fg("error", `${bar} ${pctStr}`)));
+						else if (percentValue > 70) group(theme.fg("warning", `${bar} ${pctStr}`));
+						else group(theme.fg("dim", `${bar} ${pctStr}`));
 
 						// Right side: provider + model + thinking level
 						let rightSide = context.model?.id || "no-model";
@@ -332,7 +341,7 @@ export default function (pi: ExtensionAPI) {
 						rightSide = theme.fg("dim", rightSide);
 
 						// Spread segments across available width (capped spacing), right-align model
-						let statsLeft = segs.join(" ");
+						let statsLeft = groups.flat().join(" ");
 						if (visibleWidth(statsLeft) > width) {
 							statsLeft = truncateToWidth(statsLeft, width, "...");
 						}
@@ -342,10 +351,10 @@ export default function (pi: ExtensionAPI) {
 						if (statsWidth + 2 + rightWidth <= width) {
 							const avail = width - rightWidth - 2;
 							const extra = avail - statsWidth;
-							const gaps = segs.length - 1;
+							const gaps = groups.length - 1;
 							if (gaps > 0 && extra >= gaps) {
 								const per = Math.min(6, Math.floor(extra / gaps));
-								if (per > 0) statsLeft = segs.join(" ".repeat(per + 1));
+								if (per > 0) statsLeft = groups.map((g) => g.join(" ")).join(" ".repeat(per + 1));
 							}
 							const pad = " ".repeat(Math.max(0, width - visibleWidth(statsLeft) - rightWidth));
 							statsLine = statsLeft + pad + rightSide;
