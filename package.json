@@ -1,0 +1,18 @@
+{
+  "name": "pi-footer-stats",
+  "version": "0.1.0",
+  "description": "Custom pi footer: colored session stats, a tokens/second average, and a context-window progress bar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ssa17/pi-footer-stats.git"
+  },
+  "keywords": [
+    "pi-package",
+    "pi-extension",
+    "pi",
+    "footer",
+    "stats",
+    "tokens-per-second"
+  ]
+}
