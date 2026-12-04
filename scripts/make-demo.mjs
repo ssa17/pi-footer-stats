@@ -141,6 +141,10 @@ function lineToSvg(text, x, y) {
 	let i = 0;
 	while (i < text.length) {
 		if (text[i] === "\x1b" && text[i + 1] === "[") {
+			// Emit the text accumulated under the current style BEFORE switching,
+			// otherwise a trailing reset (\x1b[0m) collapses the whole line to one
+			// dim tspan and the colors are lost.
+			flush();
 			const end = text.indexOf("m", i);
 			for (const c of text.slice(i + 2, end).split(";")) {
 				if (c === "1") bold = true;
