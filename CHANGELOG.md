@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   word `working`. The segment counts cumulative session working time: while idle
   it freezes at the session total with a static `·`, so the number never
   moves while pi is at rest. All frames measure one column in
-  `visibleWidth`, so layout math is unchanged. 78 assertions.
+  `visibleWidth`, so layout math is unchanged. 79 assertions.
 
 ## [0.1.2] - 2026-12-04
 
