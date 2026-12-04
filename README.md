@@ -38,7 +38,7 @@ That's it for the extension too: no npm login, no dependencies, no build step.
 | --- | --- | --- |
 | **npm (recommended)** | `pi install npm:pi-footer-stats` | automatic — pi checks the registry at startup; new changelog entries show under **Extension Updates** |
 | git source | `pi install https://github.com/ssa17/pi-footer-stats` | `pi update --extensions` (tracks `main`; pin with `@v0.1.0`) |
-| manual / symlink | [below](#manual--symlinked-install-for-development) | you manage it |
+| manual / symlink | see [CONTRIBUTING.md](CONTRIBUTING.md#dev-setup) | you manage it |
 
 ```bash
 pi install npm:pi-footer-stats
@@ -48,23 +48,6 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
 
 - **Remove** — `pi remove npm:pi-footer-stats`
 - **Pin a version** — `pi install npm:pi-footer-stats@0.1.0`
-
-<details>
-<summary>Manual / symlinked install (for development)</summary>
-
-```bash
-git clone https://github.com/ssa17/pi-footer-stats.git ~/workspace/apps/pi-footer-stats
-mkdir -p ~/.pi/agent/extensions ~/.pi/agent/tests
-ln -s ~/workspace/apps/pi-footer-stats/extensions/footer-stats.ts \
-      ~/.pi/agent/extensions/footer-stats.ts
-ln -s ~/workspace/apps/pi-footer-stats/tests/footer-stats.test.mjs \
-      ~/.pi/agent/tests/footer-stats.test.mjs
-```
-
-Symlinks apply edits live — pi canonicalizes extension paths and aliases all
-`@earendil-works/*` imports itself, so file location never matters.
-
-</details>
 
 > **Why not Homebrew?** pi itself is brew-installable (`pi-coding-agent`),
 > but extensions ride pi's own package system by design. A brew formula would
