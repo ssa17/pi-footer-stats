@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Keep GitHub Actions versions current (catches deprecations like the
+  # Node-20 runtime transitions before they become warnings/failures).
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+
+  # Dormant while the package has zero runtime dependencies; activates
+  # automatically if dependencies are ever added.
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
