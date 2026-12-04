@@ -1,10 +1,25 @@
-# pi footer-stats
+<p align="center">
+  <b>pi footer-stats</b><br>
+  Colored session stats, a tokens/second average, and a context-window progress bar for <a href="https://github.com/earendil-works/pi">pi</a>.
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-![Release](https://img.shields.io/github/v/release/ssa17/pi-footer-stats)
-![Tests](https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml/badge.svg)
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License"></a>
+  <a href="https://github.com/ssa17/pi-footer-stats/releases"><img src="https://img.shields.io/github/v/release/ssa17/pi-footer-stats" alt="Release"></a>
+  <a href="https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml"><img src="https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
+</p>
 
-Custom [pi](https://github.com/earendil-works/pi) footer: colored session stats, a tokens/second average, and a context-window progress bar.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#what-you-get">What you get</a> ·
+  <a href="#behavior--privacy">Behavior &amp; privacy</a> ·
+  <a href="#development">Development</a> ·
+  <a href="#releasing">Releasing</a> ·
+  <a href="SECURITY.md">Security</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
+
+---
 
 ![pi-footer-stats example footer](demo.svg)
 
@@ -15,14 +30,23 @@ Custom [pi](https://github.com/earendil-works/pi) footer: colored session stats,
 
 ## Install
 
+**Requirement:** [pi](https://github.com/earendil-works/pi) installed. That's
+it — no npm login, no dependencies, no build step.
+
 ```bash
-pi install https://github.com/ssa17/pi-footer-stats
+pi install npm:pi-footer-stats
 ```
 
-Pi clones the package and loads `extensions/` automatically. Run `/reload`
-(or restart pi) to apply. Update later with `pi update --extensions`;
-remove with `pi remove`. Pin a version with
-`pi install git:github.com/ssa17/pi-footer-stats@v0.1.0`.
+Then `/reload` (or restart pi) and the footer replaces the built-in one.
+
+- **Update** — automatic: pi checks the npm registry at startup, and new
+  changelog entries show under **Extension Updates** on the next launch.
+  `pi update --extensions` syncs on demand.
+- **Remove** — `pi remove npm:pi-footer-stats`
+- **Pin a version** — `pi install npm:pi-footer-stats@0.1.0`
+- **Prefer the git source?** —
+  `pi install https://github.com/ssa17/pi-footer-stats` (tracks `main`; pin
+  with `@v0.1.0`)
 
 <details>
 <summary>Manual / symlinked install (for development)</summary>
@@ -67,12 +91,16 @@ Symlinks apply edits live — pi canonicalizes extension paths and aliases all
 ## Development
 
 ```bash
-node ~/.pi/agent/tests/footer-stats.test.mjs
+node tests/footer-stats.test.mjs
 ```
 
 58 assertions (rate accuracy, lifecycle, totals, bar fill, color thresholds,
 truncation, render guard); exits non-zero on failure. The suite respects
-`PI_CODING_AGENT_DIR` and auto-resolves the active pi install.
+`PI_CODING_AGENT_DIR`, resolves the pi runtime from the managed install or
+npm's global root, and loads the extension relative to itself — so it works
+from a checkout, an npm-installed package, or a symlinked agent dir.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for ground rules and dev setup.
 
 ## Releasing
 
@@ -100,6 +128,13 @@ publishes from GitHub Actions with an npm provenance attestation (trusted
 publishing). One-time setup on npmjs.com: package → Settings → Trusted
 Publisher → GitHub Actions (owner `ssa17`, repo `pi-footer-stats`, workflow
 `publish.yml`). Until configured, local `npm run release` is the working path.
+
+## Community
+
+- 🐛 [Issues](https://github.com/ssa17/pi-footer-stats/issues) — bug reports and feature requests (templates provided)
+- 💬 [Discussions](https://github.com/ssa17/pi-footer-stats/discussions) — questions and ideas
+- 🔒 [Security policy](SECURITY.md)
+- 🤝 [Contributing guide](CONTRIBUTING.md)
 
 ## License
 
