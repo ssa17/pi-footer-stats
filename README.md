@@ -30,8 +30,15 @@
 
 ## Install
 
-**Requirement:** [pi](https://github.com/earendil-works/pi) installed. That's
-it — no npm login, no dependencies, no build step.
+**Requirement:** [pi](https://github.com/earendil-works/pi) installed — via
+Homebrew (`brew install pi-coding-agent`), the managed installer, or npm.
+That's it for the extension too: no npm login, no dependencies, no build step.
+
+| Method | Command | Updates |
+| --- | --- | --- |
+| **npm (recommended)** | `pi install npm:pi-footer-stats` | automatic — pi checks the registry at startup; new changelog entries show under **Extension Updates** |
+| git source | `pi install https://github.com/ssa17/pi-footer-stats` | `pi update --extensions` (tracks `main`; pin with `@v0.1.0`) |
+| manual / symlink | [below](#manual--symlinked-install-for-development) | you manage it |
 
 ```bash
 pi install npm:pi-footer-stats
@@ -39,14 +46,8 @@ pi install npm:pi-footer-stats
 
 Then `/reload` (or restart pi) and the footer replaces the built-in one.
 
-- **Update** — automatic: pi checks the npm registry at startup, and new
-  changelog entries show under **Extension Updates** on the next launch.
-  `pi update --extensions` syncs on demand.
 - **Remove** — `pi remove npm:pi-footer-stats`
 - **Pin a version** — `pi install npm:pi-footer-stats@0.1.0`
-- **Prefer the git source?** —
-  `pi install https://github.com/ssa17/pi-footer-stats` (tracks `main`; pin
-  with `@v0.1.0`)
 
 <details>
 <summary>Manual / symlinked install (for development)</summary>
@@ -64,6 +65,13 @@ Symlinks apply edits live — pi canonicalizes extension paths and aliases all
 `@earendil-works/*` imports itself, so file location never matters.
 
 </details>
+
+> **Why not Homebrew?** pi itself is brew-installable (`pi-coding-agent`),
+> but extensions ride pi's own package system by design. A brew formula would
+> have to write into `~/.pi/agent/extensions/` (outside Homebrew's Cellar),
+> and the copy would be invisible to pi's package manager — no automatic
+> updates, no **Extension Updates** changelog, no `pi remove`. We deliberately
+> keep one install story (npm / git) instead of three.
 
 ## What you get
 
