@@ -48,13 +48,6 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
 - **Remove** — `pi remove npm:pi-footer-stats`
 - **Pin a version** — `pi install npm:pi-footer-stats@0.1.0`
 
-> **Why not Homebrew?** pi itself is brew-installable (`pi-coding-agent`),
-> but extensions ride pi's own package system by design. A brew formula would
-> have to write into `~/.pi/agent/extensions/` (outside Homebrew's Cellar),
-> and the copy would be invisible to pi's package manager — no automatic
-> updates, no **Extension Updates** changelog, no `pi remove`. We deliberately
-> keep one install story (npm / git) instead of three.
-
 ## What you get
 
 - **Cumulative session stats** — `↑` input, `↓` output, `↺ R` cache reads,
