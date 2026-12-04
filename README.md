@@ -16,9 +16,15 @@ Replaces the built-in footer via `ctx.ui.setFooter()` and shows:
 
 ## Requirements
 
-- pi (tested with 1.8.0; the extension uses only public extension APIs:
-  `ctx.ui.setFooter`, `session_start`/`session_shutdown`/`message_start`/
-  `message_end`, `ctx.getContextUsage`, `getAgentDir`, `CONFIG_DIR_NAME`)
+- pi **tested with 1.8.0** (Node build). The extension uses only public
+  extension APIs: `ctx.ui.setFooter`, `session_start`/`session_shutdown`/
+  `message_start`/`message_end`, `ctx.getContextUsage`, `getAgentDir`,
+  `CONFIG_DIR_NAME`.
+- If pi changes an API on some version, the footer degrades gracefully:
+  render errors collapse to a single dim `footer-stats: render error` line
+  instead of breaking the TUI.
+- The test suite respects `PI_CODING_AGENT_DIR` — set it if your pi config
+  lives outside `~/.pi/agent`.
 
 ## Install on another machine
 

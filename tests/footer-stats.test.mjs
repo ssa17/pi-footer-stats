@@ -14,7 +14,13 @@ import { readdirSync, existsSync, readFileSync, mkdtempSync, writeFileSync, rmSy
 import { join } from "node:path";
 import { homedir, tmpdir } from "node:os";
 
-const AGENT_DIR = join(homedir(), ".pi", "agent");
+// The agent dir can be relocated via PI_CODING_AGENT_DIR (--agent-dir sets it
+// at startup) — respect it so tests work on machines with a custom config
+// location. Captured at load, before tests mutate the env for their own cases.
+const expandTilde = (p) => (p === "~" || p.startsWith("~/")) ? join(homedir(), p.slice(1)) : p;
+const AGENT_DIR = process.env.PI_CODING_AGENT_DIR
+	? expandTilde(process.env.PI_CODING_AGENT_DIR)
+	: join(homedir(), ".pi", "agent");
 
 // --- resolve the active pi install dynamically ---------------------------
 function resolvePiModules() {
@@ -26,11 +32,25 @@ function resolvePiModules() {
 		// fall through to newest-release fallback
 	}
 	if (!version || !existsSync(join(releasesDir, version))) {
-		const versions = readdirSync(releasesDir).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-		version = versions[versions.length - 1];
+		let versions = [];
+		try {
+			versions = readdirSync(releasesDir).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+		} catch {
+			// releases dir missing entirely
+		}
+		version = versions[versions.length - 1] ?? null;
+	}
+	if (!version) {
+		throw new Error(
+			`No pi install found under ${AGENT_DIR}/install/releases.\n` +
+			`These tests need a pi installation; if your pi config lives elsewhere, set PI_CODING_AGENT_DIR.`,
+		);
 	}
 	const modules = join(releasesDir, version, "node_modules");
-	if (!existsSync(join(modules, "jiti"))) throw new Error(`pi install not found at ${modules}`);
+	if (!existsSync(join(modules, "jiti"))) {
+		throw new Error(`pi install at ${modules} is incomplete (missing jiti).`);
+	}
+	console.log(`Testing against pi ${version} (${modules})`);
 	return modules;
 }
 
@@ -425,6 +445,22 @@ const rateFrom = (line) => {
 		rmSync(proj, { recursive: true });
 		rmSync(agent, { recursive: true });
 	}
+}
+
+// --- 19. render errors degrade gracefully instead of breaking the TUI ---
+{
+	const inst = makeInstance();
+	const { ctx, renderLines } = makeCtx([]);
+	await inst.session_start[0]({}, ctx);
+	ctx.getContextUsage = () => {
+		throw new Error("simulated pi API drift");
+	};
+	const lines = renderLines();
+	check(
+		"render error degrades to fallback line",
+		lines.length === 1 && lines[0].includes("render error"),
+		JSON.stringify(lines[0]),
+	);
 }
 
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);

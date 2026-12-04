@@ -197,10 +197,7 @@ export default function (pi: ExtensionAPI) {
 			ctx.ui.setFooter((tui, theme, footerData) => {
 				tuiRef = tui;
 				const unsub = footerData.onBranchChange(() => tui.requestRender());
-				return {
-					dispose: unsub,
-					invalidate() {},
-					render(width: number): string[] {
+				const renderStats = (width: number): string[] => {
 						const context = ctxRef;
 						if (!context) return [""];
 
@@ -324,6 +321,19 @@ export default function (pi: ExtensionAPI) {
 							);
 						}
 						return lines;
+				};
+				return {
+					dispose: unsub,
+					invalidate() {},
+					render(width: number): string[] {
+						try {
+							return renderStats(width);
+						} catch {
+							// Never let a footer bug (e.g. pi API drift on an
+							// untested version) break the TUI — degrade to one
+							// dim line instead.
+							return [theme.fg("dim", "footer-stats: render error")];
+						}
 					},
 				};
 			});
