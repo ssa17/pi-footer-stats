@@ -37,6 +37,9 @@ git; see README.md.
   the pi runtime from the agent dir, npm's global root, or
   `FOOTER_STATS_TEST_MODULES`, and loads the extension relative to itself
 - `scripts/release.mjs` — one-command release (`npm run release <ver>`)
+- `scripts/make-demo.mjs` — regenerates `demo.svg` from the real footer
+  component output (pass a session JSONL for real numbers); rerun after
+  footer changes
 - `.github/workflows/test.yml` — CI runs the suite on push/PR
 
 ## Do not
