@@ -5,7 +5,7 @@ Guidance for AI coding agents working in this repository.
 ## What this is
 
 A single-file [pi](https://github.com/earendil-works/pi) footer extension
-(`extensions/footer-stats.ts`) plus a 73-assertion regression suite
+(`extensions/footer-stats.ts`) plus a 106-assertion regression suite
 (`tests/footer-stats.test.mjs`). Distributed via npm (`pi-footer-stats`) and
 git; see README.md.
 
