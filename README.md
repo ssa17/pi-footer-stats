@@ -9,7 +9,6 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License"></a>
   <a href="https://github.com/ssa17/pi-footer-stats/releases"><img src="https://img.shields.io/github/v/release/ssa17/pi-footer-stats" alt="Release"></a>
   <a href="https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml"><img src="https://github.com/ssa17/pi-footer-stats/actions/workflows/test.yml/badge.svg" alt="Tests"></a>
-  <a href="https://www.npmjs.com/package/pi-footer-stats"><img src="https://img.shields.io/npm/dm/pi-footer-stats" alt="npm downloads"></a>
 </p>
 
 <p align="center">

@@ -5,17 +5,6 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.3] - 2026-12-04
-
-### Added
-
-- `working m:ss` run timer: elapsed time of the current agent run, ticking
-  once per second while pi is generating and frozen at the final duration
-  after the run settles (`agent_settled`, not `agent_end`, so pi retries and
-  continuations don't reset it). Resets on new sessions; the render interval
-  is stopped on settle and on `dispose`, so an idle footer never wakes the
-  process.
-
 ## [0.1.4] - 2026-12-04
 
 ### Added
@@ -46,6 +35,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it freezes at the session total with a static `·`, so the number never
   moves while pi is at rest. All frames measure one column in
   `visibleWidth`, so layout math is unchanged. 106 assertions.
+
+## [0.1.3] - 2026-12-04
+
+### Added
+
+- `working m:ss` run timer: elapsed time of the current agent run, ticking
+  once per second while pi is generating and frozen at the final duration
+  after the run settles (`agent_settled`, not `agent_end`, so pi retries and
+  continuations don't reset it). Resets on new sessions; the render interval
+  is stopped on settle and on `dispose`, so an idle footer never wakes the
+  process.
 
 ## [0.1.2] - 2026-12-04
 
