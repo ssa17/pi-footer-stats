@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-06
+
+### Fixed
+
+- `⚡` tok/s now measures live generation/decode time (excluding prompt
+  prefill/TTFT and stalls) using `provider_stream_event` deltas (plus
+  llama.cpp/Ollama server timings when present and `message_update` fallback),
+  with burst guards, retry/reissue disambiguation, and `message.durationMs` /
+  wall-clock fallback.
+- Isolated per-session state inside the extension factory closure so concurrent
+  in-process sessions (such as subagents) never overwrite or wipe the main
+  session's rate, timer, or render handle.
+- Hardened rendering and stats accounting: `getEntryCount()` fast-path cache
+  check with `sessionId` in the cache key, non-finite usage sanitization,
+  `try/catch` around provider stream chunk inspection, preserved `◎ CH` across
+  0-prompt error entries, non-negative timer clamping with `unref()`, dropping
+  `(provider)` before truncating model names on narrow terminals, legacy
+  `message.timestamp` seeding, and immediate re-render on
+  model/thinking/session-info/tree/compaction events.
+- Corrected the context bar comment and README wording from 1% per cell to 10%
+  per cell.
+
 ## [0.1.4] - 2026-12-04
 
 ### Added

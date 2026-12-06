@@ -869,6 +869,401 @@ const rateFrom = (line) => {
 	}
 }
 
+// --- 23. provider_stream_event excludes prefill/TTFT & handles buffered streams ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+
+	// Empty role-only chunk at stream open must NOT start the decode clock.
+	h.before_provider_request[0]({ payload: {} });
+	h.provider_stream_event[0]({
+		provider: "omlx",
+		api: "openai-completions",
+		model: "M",
+		data: { id: "resp-1", choices: [{ delta: { role: "assistant" } }] },
+	});
+	// 9000ms prompt prefill / queue wait before the first generated token delta.
+	advance(9000);
+	h.provider_stream_event[0]({
+		provider: "omlx",
+		api: "openai-completions",
+		model: "M",
+		data: { id: "resp-1", choices: [{ delta: { reasoning_content: "think" } }] },
+	});
+	advance(2000);
+	// Trailing usage-only chunk arrives with finish_reason; delta clock ends at last token.
+	h.provider_stream_event[0]({
+		provider: "omlx",
+		api: "openai-completions",
+		model: "M",
+		data: { id: "resp-1", choices: [{ delta: { content: "answer" } }] },
+	});
+	advance(500);
+	h.provider_stream_event[0]({
+		provider: "omlx",
+		api: "openai-completions",
+		model: "M",
+		data: { id: "resp-1", choices: [{ delta: {}, finish_reason: "stop" }], usage: { completion_tokens: 240 } },
+	});
+	// Even with pi-omlx-picker buffering message_start->message_end to 5ms and durationMs=11500,
+	// pure decode time is 2000ms -> 240 / 2.0s = 120 tok/s (not 240 / 11.5s = 20.9 tok/s).
+	h.message_start[0]({ message: { role: "assistant" } });
+	advance(5);
+	h.message_end[0]({
+		message: { role: "assistant", responseId: "resp-1", usage: { output: 240 }, durationMs: 11500 },
+	});
+	const rate = parseFloat(rateFrom(render()));
+	check("decode rate excludes prefill/TTFT (got ~120 tok/s)", Math.abs(rate - 120) <= 5, `got ${rate}`);
+}
+
+// --- 24. provider_stream_event formats: Anthropic, OpenAI Responses, Google, server timings ---
+{
+	// Anthropic content_block_delta
+	const h1 = makeInstance();
+	const c1 = makeCtx([]);
+	await h1.session_start[0]({}, c1.ctx);
+	h1.before_provider_request[0]({ payload: {} });
+	h1.provider_stream_event[0]({ data: { type: "message_start", message: { id: "msg_1" } } });
+	advance(5000);
+	h1.provider_stream_event[0]({ data: { type: "content_block_delta", delta: { type: "text_delta", text: "hi" } } });
+	advance(1000);
+	h1.provider_stream_event[0]({ data: { type: "content_block_delta", delta: { type: "text_delta", text: "!" } } });
+	h1.message_end[0]({ message: { role: "assistant", responseId: "msg_1", usage: { output: 80 }, durationMs: 6000 } });
+	const r1 = parseFloat(rateFrom(c1.render()));
+	check("Anthropic content_block_delta excludes prefill", Math.abs(r1 - 80) <= 3, `got ${r1}`);
+
+	// OpenAI Responses *.delta
+	const h2 = makeInstance();
+	const c2 = makeCtx([]);
+	await h2.session_start[0]({}, c2.ctx);
+	h2.before_provider_request[0]({ payload: {} });
+	h2.provider_stream_event[0]({ data: { type: "response.created", response: { id: "r_1" } } });
+	advance(4000);
+	h2.provider_stream_event[0]({ data: { type: "response.output_text.delta", delta: "a" } });
+	advance(2000);
+	h2.provider_stream_event[0]({ data: { type: "response.output_text.delta", delta: "b" } });
+	h2.message_end[0]({ message: { role: "assistant", responseId: "r_1", usage: { output: 100 }, durationMs: 6000 } });
+	const r2 = parseFloat(rateFrom(c2.render()));
+	check("OpenAI Responses *.delta excludes prefill", Math.abs(r2 - 50) <= 3, `got ${r2}`);
+
+	// Google Generative AI candidates[0].content.parts
+	const h3 = makeInstance();
+	const c3 = makeCtx([]);
+	await h3.session_start[0]({}, c3.ctx);
+	h3.before_provider_request[0]({ payload: {} });
+	advance(3000);
+	h3.provider_stream_event[0]({ data: { candidates: [{ content: { parts: [{ text: "one" }] } }] } });
+	advance(1000);
+	h3.provider_stream_event[0]({ data: { candidates: [{ content: { parts: [{ text: "two" }] } }] } });
+	h3.message_end[0]({ message: { role: "assistant", usage: { output: 90 }, durationMs: 4000 } });
+	const r3 = parseFloat(rateFrom(c3.render()));
+	check("Google candidates parts excludes prefill", Math.abs(r3 - 90) <= 3, `got ${r3}`);
+
+	// Server-reported timings (llama.cpp timings.predicted_ms and Ollama eval_duration ns)
+	const h4 = makeInstance();
+	const c4 = makeCtx([]);
+	await h4.session_start[0]({}, c4.ctx);
+	h4.before_provider_request[0]({ payload: {} });
+	h4.provider_stream_event[0]({ data: { choices: [{ delta: { content: "a" } }] } });
+	advance(100);
+	h4.provider_stream_event[0]({ data: { choices: [{ delta: { content: "b" } }], timings: { predicted_ms: 2000 } } });
+	h4.message_end[0]({ message: { role: "assistant", usage: { output: 100 }, durationMs: 5000 } });
+	const r4 = parseFloat(rateFrom(c4.render()));
+	check("llama.cpp timings.predicted_ms overrides client clock", Math.abs(r4 - 50) <= 2, `got ${r4}`);
+
+	const h5 = makeInstance();
+	const c5 = makeCtx([]);
+	await h5.session_start[0]({}, c5.ctx);
+	h5.before_provider_request[0]({ payload: {} });
+	h5.provider_stream_event[0]({ data: { eval_duration: 2_500_000_000 } });
+	h5.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 5000 } });
+	const r5 = parseFloat(rateFrom(c5.render()));
+	check("Ollama eval_duration (ns) overrides client clock", Math.abs(r5 - 80) <= 2, `got ${r5}`);
+}
+
+// --- 25. burst guards, retry/reissue handling, and message_update fallback ---
+{
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([]);
+	await h.session_start[0]({}, ctx);
+
+	// Single delta chunk -> falls back to durationMs
+	h.before_provider_request[0]({ payload: {} });
+	h.provider_stream_event[0]({ data: { choices: [{ delta: { content: "all" } }] } });
+	h.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2000 } });
+	check("single delta chunk falls back to durationMs", Math.abs(parseFloat(rateFrom(render())) - 100) <= 2);
+
+	// 8ms multi-chunk TCP burst (<50ms) -> falls back to durationMs
+	const h2 = makeInstance();
+	const c2 = makeCtx([]);
+	await h2.session_start[0]({}, c2.ctx);
+	h2.before_provider_request[0]({ payload: {} });
+	h2.provider_stream_event[0]({ data: { choices: [{ delta: { content: "a" } }] } });
+	advance(8);
+	h2.provider_stream_event[0]({ data: { choices: [{ delta: { content: "b" } }] } });
+	h2.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2000 } });
+	check("sub-50ms multi-chunk burst falls back to durationMs", Math.abs(parseFloat(rateFrom(c2.render())) - 100) <= 2);
+
+	// 60ms high-token burst (>2500 tok/s while durationMs <500 tok/s) -> falls back to durationMs
+	const h3 = makeInstance();
+	const c3 = makeCtx([]);
+	await h3.session_start[0]({}, c3.ctx);
+	h3.before_provider_request[0]({ payload: {} });
+	h3.provider_stream_event[0]({ data: { choices: [{ delta: { content: "a" } }] } });
+	advance(60);
+	h3.provider_stream_event[0]({ data: { choices: [{ delta: { content: "b" } }] } });
+	h3.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2000 } });
+	check("buffered high-token burst falls back to durationMs", Math.abs(parseFloat(rateFrom(c3.render())) - 100) <= 2);
+
+	// Retry/reissue: changed responseId discards attempt 1; mismatched responseId falls back to durationMs
+	const h4 = makeInstance();
+	const c4 = makeCtx([]);
+	await h4.session_start[0]({}, c4.ctx);
+	h4.before_provider_request[0]({ payload: {} });
+	h4.provider_stream_event[0]({ data: { id: "attempt-1", choices: [{ delta: { content: "x" } }] } });
+	advance(5000);
+	h4.provider_stream_event[0]({ data: { id: "attempt-2", choices: [{ delta: { content: "y" } }] } });
+	advance(1000);
+	h4.provider_stream_event[0]({ data: { id: "attempt-2", choices: [{ delta: { content: "z" } }] } });
+	h4.message_end[0]({ message: { role: "assistant", responseId: "attempt-2", usage: { output: 100 }, durationMs: 6500 } });
+	const r4 = parseFloat(rateFrom(c4.render()));
+	check("reissue responseId change discards stale attempt timing", Math.abs(r4 - 100) <= 3, `got ${r4}`);
+
+	const h5 = makeInstance();
+	const c5 = makeCtx([]);
+	await h5.session_start[0]({}, c5.ctx);
+	h5.before_provider_request[0]({ payload: {} });
+	h5.provider_stream_event[0]({ data: { id: "other-id", choices: [{ delta: { content: "x" } }] } });
+	advance(500);
+	h5.provider_stream_event[0]({ data: { id: "other-id", choices: [{ delta: { content: "y" } }] } });
+	h5.message_end[0]({ message: { role: "assistant", responseId: "final-id", usage: { output: 200 }, durationMs: 2000 } });
+	check("mismatched responseId falls back to durationMs", Math.abs(parseFloat(rateFrom(c5.render())) - 100) <= 2);
+
+	// message_update fallback when provider_stream_event does not fire
+	const h6 = makeInstance();
+	const c6 = makeCtx([]);
+	await h6.session_start[0]({}, c6.ctx);
+	h6.message_start[0]({ message: { role: "assistant" } });
+	advance(4000);
+	h6.message_update[0]({ message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta" } });
+	advance(2000);
+	h6.message_update[0]({ message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta" } });
+	h6.message_end[0]({ message: { role: "assistant", usage: { output: 160 }, durationMs: 6000 } });
+	const r6 = parseFloat(rateFrom(c6.render()));
+	check("message_update fallback excludes prefill", Math.abs(r6 - 80) <= 3, `got ${r6}`);
+}
+
+// --- 26. concurrent in-process sessions stay isolated (subagent safety) -----
+{
+	const mainInst = makeInstance();
+	const subInst = makeInstance();
+	let mainRenders = 0;
+	const mainCtxObj = makeCtx([]);
+	const subCtxObj = makeCtx([]);
+	await mainInst.session_start[0]({}, mainCtxObj.ctx);
+	// Override render target via setFooter to verify main tuiRef survives subagent shutdown.
+	let mainFooter = null;
+	mainCtxObj.ctx.ui.setFooter = (f) => {
+		mainFooter = f({ requestRender() { mainRenders++; } }, plainTheme, {
+			getGitBranch: () => "main",
+			getExtensionStatuses: () => new Map(),
+			onBranchChange: () => () => {},
+			getAvailableProviderCount: () => 2,
+		});
+	};
+	await mainInst.session_start[0]({}, mainCtxObj.ctx);
+
+	mainInst.agent_start[0]({});
+	mainInst.before_provider_request[0]({ payload: {} });
+	mainInst.provider_stream_event[0]({ data: { choices: [{ delta: { content: "a" } }] } });
+	advance(2000);
+	mainInst.provider_stream_event[0]({ data: { choices: [{ delta: { content: "b" } }] } });
+	mainInst.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2500 } });
+	mainInst.agent_settled[0]({});
+
+	// Subagent starts, records a different rate/timer, and shuts down.
+	await subInst.session_start[0]({}, subCtxObj.ctx);
+	subInst.agent_start[0]({});
+	advance(5000);
+	subInst.message_end[0]({ message: { role: "assistant", usage: { output: 50 }, durationMs: 5000 } });
+	subInst.agent_settled[0]({});
+	await subInst.session_shutdown[0]({}, {});
+
+	const mainLine = mainFooter.render(130)[1];
+	check("main session rate preserved across subagent lifecycle", Math.abs(parseFloat(rateFrom(mainLine)) - 100) <= 2, rateFrom(mainLine));
+	check("main session timer preserved across subagent lifecycle", mainLine.includes("· 0:02"), mainLine);
+	const rendersBefore = mainRenders;
+	mainInst.agent_start[0]({});
+	check("main session tuiRef survives subagent shutdown", mainRenders > rendersBefore);
+	mainInst.agent_settled[0]({});
+}
+
+// --- 27. cache hit preserved on 0-prompt error, negative clock skew, getEntryCount cache, legacy msgTs ---
+{
+	// 0-prompt errored assistant message must not erase previous CH%
+	const h = makeInstance();
+	const { ctx, render } = makeCtx([
+		{ type: "message", timestamp: iso(2000), message: { role: "assistant", usage: { input: 50, output: 20, cacheRead: 950, cacheWrite: 0 } } },
+		{ type: "message", timestamp: iso(1000), message: { role: "assistant", stopReason: "error", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } },
+	]);
+	await h.session_start[0]({}, ctx);
+	check("0-prompt error entry preserves prior cache hit rate", render().includes("◎ CH95.0%"), render());
+
+	// Negative clock skew on running timer must never yield undefined glyph
+	h.agent_start[0]({});
+	advance(-5000);
+	const line = render();
+	check("negative clock skew keeps valid spinner glyph and 0:00", /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] 0:00/.test(line), line);
+	h.agent_settled[0]({});
+
+	// getEntryCount() cache hit skips getEntries() on repeat renders
+	const h2 = makeInstance();
+	let getEntriesCalls = 0;
+	const entries = [{ type: "message", timestamp: iso(1000), message: { role: "assistant", usage: { input: 10, output: 5, cacheRead: 90, cacheWrite: 0 } } }];
+	const c2 = makeCtx(entries);
+	c2.ctx.sessionManager.getEntries = () => {
+		getEntriesCalls++;
+		return entries;
+	};
+	c2.ctx.sessionManager.getEntryCount = () => entries.length;
+	await h2.session_start[0]({}, c2.ctx);
+	const callsAfterStart = getEntriesCalls;
+	c2.render();
+	c2.render();
+	c2.render();
+	check("repeat renders use getEntryCount() cache without re-copying entries", getEntriesCalls === callsAfterStart + 1, `calls=${getEntriesCalls - callsAfterStart}`);
+
+	// Legacy session_start seeding prefers message.timestamp over prevTs when durationMs is absent
+	const h3 = makeInstance();
+	const now = Date.now();
+	const legacyEntries = [
+		{ type: "message", timestamp: new Date(now - 60000).toISOString(), message: { role: "user" } },
+		{ type: "message", timestamp: new Date(now).toISOString(), message: { role: "assistant", timestamp: now - 2000, usage: { output: 200 } } },
+	];
+	const c3 = makeCtx(legacyEntries);
+	await h3.session_start[0]({}, c3.ctx);
+	check("legacy seeding uses message.timestamp when durationMs absent", Math.abs(parseFloat(rateFrom(c3.render())) - 100) <= 2, rateFrom(c3.render()));
+}
+
+// --- 28. hardening: malformed payloads, NaN usage, sessionId cache, narrow provider drop ---
+{
+	const { visibleWidth } = await import(join(runtime.piTui, "dist", "index.js"));
+
+	// 1. Malformed / throwing provider_stream_event payloads never throw and fall back to durationMs
+	const h1 = makeInstance();
+	const c1 = makeCtx([]);
+	await h1.session_start[0]({}, c1.ctx);
+	h1.before_provider_request[0]({ payload: {} });
+	const throwingChunk = {
+		get choices() {
+			throw new Error("bad getter");
+		},
+	};
+	let threw = false;
+	try {
+		h1.provider_stream_event[0]({ data: null });
+		h1.provider_stream_event[0]({ data: 42 });
+		h1.provider_stream_event[0]({ data: throwingChunk });
+	} catch {
+		threw = true;
+	}
+	h1.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2000 } });
+	check("malformed/throwing provider_stream_event payloads do not throw", !threw);
+	check("fallback after malformed chunks uses durationMs", Math.abs(parseFloat(rateFrom(c1.render())) - 100) <= 2, rateFrom(c1.render()));
+
+	// 2. Non-finite / negative / string usage fields do not poison totals, CH%, or tok/s
+	const h2 = makeInstance();
+	const c2 = makeCtx([
+		{
+			type: "message",
+			timestamp: iso(3000),
+			message: {
+				role: "assistant",
+				usage: { input: 20, output: 100, cacheRead: 80, cacheWrite: 0, cost: { total: 0.05 } },
+				durationMs: 1000,
+			},
+		},
+		{
+			type: "message",
+			timestamp: iso(2000),
+			message: {
+				role: "assistant",
+				usage: {
+					input: Number.NaN,
+					output: Number.POSITIVE_INFINITY,
+					cacheRead: -50,
+					cacheWrite: "100",
+					cost: { total: Number.NaN },
+				},
+				durationMs: 1000,
+			},
+		},
+	]);
+	await h2.session_start[0]({}, c2.ctx);
+	h2.message_end[0]({
+		message: { role: "assistant", usage: { output: Number.NaN }, durationMs: 1000 },
+	});
+	const line2 = c2.render();
+	check(
+		"non-finite/negative usage fields sanitized across scanSession and rate",
+		line2.includes("↑20") &&
+			line2.includes("↓100") &&
+			line2.includes("↺ R80") &&
+			line2.includes("✎ W0") &&
+			line2.includes("$0.050") &&
+			line2.includes("◎ CH80.0%") &&
+			!line2.includes("NaN") &&
+			Math.abs(parseFloat(rateFrom(line2)) - 100) <= 2,
+		line2,
+	);
+
+	// 3. Non-assistant message_update events are ignored
+	const h3 = makeInstance();
+	const c3 = makeCtx([]);
+	await h3.session_start[0]({}, c3.ctx);
+	h3.message_update[0]({ message: { role: "user" }, assistantMessageEvent: { type: "text_delta" } });
+	advance(500);
+	h3.message_update[0]({ message: { role: "toolResult" }, assistantMessageEvent: { type: "text_delta" } });
+	advance(4000);
+	h3.message_end[0]({ message: { role: "assistant", usage: { output: 200 }, durationMs: 2000 } });
+	check("non-assistant message_update ignored (uses durationMs 2000 -> 100 tok/s)", Math.abs(parseFloat(rateFrom(c3.render())) - 100) <= 2, rateFrom(c3.render()));
+
+	// 4. Changing sessionManager.getSessionId() invalidates scanCache even with identical leafId/entryCount
+	const h4 = makeInstance();
+	let activeSid = "sess-a";
+	let activeEntries = [
+		{ type: "message", timestamp: iso(1000), message: { role: "assistant", usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0 } } },
+	];
+	const c4 = makeCtx(activeEntries);
+	c4.ctx.sessionManager.getSessionId = () => activeSid;
+	c4.ctx.sessionManager.getEntryCount = () => activeEntries.length;
+	c4.ctx.sessionManager.getEntries = () => activeEntries;
+	await h4.session_start[0]({}, c4.ctx);
+	check("initial sessionId cache renders ↑10", c4.render().includes("↑10"));
+	activeSid = "sess-b";
+	activeEntries = [
+		{ type: "message", timestamp: iso(1000), message: { role: "assistant", usage: { input: 99, output: 10, cacheRead: 0, cacheWrite: 0 } } },
+	];
+	check("changing sessionId invalidates scanCache", c4.render().includes("↑99"), c4.render());
+
+	// 5. Medium-narrow width drops (provider) prefix so model + thinking stay intact
+	const h5 = makeInstance();
+	const c5 = makeCtx([], { providerCount: 2 });
+	await h5.session_start[0]({}, c5.ctx);
+	const fullRight = "(testprov) TestModel • medium";
+	const shortRight = "TestModel • medium";
+	const wideLine = c5.render(200);
+	const leftCompact = wideLine.slice(0, wideLine.indexOf(fullRight)).trimEnd().replace(/ {2,}/g, " ");
+	const tightWidth = visibleWidth(leftCompact) + 2 + visibleWidth(shortRight);
+	const tightLine = c5.render(tightWidth);
+	check(
+		"tight width drops (provider) prefix instead of truncating model",
+		!tightLine.includes("(testprov)") && tightLine.includes(shortRight) && visibleWidth(tightLine) <= tightWidth,
+		tightLine,
+	);
+}
+
 clearTimeout(watchdog);
 rmSync(SUITE_AGENT_DIR, { recursive: true, force: true });
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);
