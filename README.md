@@ -27,7 +27,7 @@
 
 ```
 ~/workspace/apps/toolbox (main)
-↑10k ↓5.4k   ↺ R650k ✎ W0 ◎ CH98.5%   ⚡77.1 tok/s ⠋ 0:42   $0.000   ▄▁▁▁▁▁▁▁▁▁ 2.5%/1.0M (auto)   (omlx) Qwen4-35B-A3B-oQ4e-mtp • medium
+↑10k ↓5.4k   │   ↺ R650k ✎ W0 ◎ CH98.5%   │   ⚡77.1 tok/s ⠋ 0:42   │   $0.000   │   ▄▁▁▁▁▁▁▁▁▁ 2.5%/1.0M (auto)   (omlx) Qwen4-35B-A3B-oQ4e-mtp • medium
 ```
 
 ## Install
@@ -70,9 +70,10 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
   **bold red >90%** as auto-compact nears, with `(auto)` when enabled
 - **Stable layout**: every enabled indicator always shown (`0`/`—`
   placeholders), related stats grouped (tokens; cache reads, writes, hit rate;
-  throughput + work time) one space apart with only group boundaries spreading
-  across the width, model + provider + thinking right-aligned, graceful
-  truncation on narrow terminals
+  throughput + work time) one space apart, group boundaries marked with a dim
+  `│` separator (toggle with `"separator": false` or the /footer menu), only
+  group boundaries spreading across the width, model + provider + thinking
+  right-aligned, graceful truncation on narrow terminals
 
 ## Settings
 
@@ -94,7 +95,8 @@ to showing everything:
     "cost": true,
     "context": true,
     "timerMode": "session",
-    "theme": "default"
+    "theme": "default",
+    "separator": true
   }
 }
 ```
@@ -104,8 +106,9 @@ writes cache can use `"cacheWrite": false` and keep `cacheRead`. `timerMode`
 picks what the timer counts: `session` (cumulative working time) or `response`
 (the current run while active, the last run once idle). `theme` picks `default`
 (the color palette) or `mono` (every stat in muted color, no bold accents).
-Hiding items never changes the math of the ones that remain. Changes apply on
-the next session start: run `/reload` or restart pi.
+`separator` toggles the dim `│` between stat groups. Hiding items never changes
+the math of the ones that remain. Changes apply on the next session start: run
+`/reload` or restart pi.
 
 ## Commands
 
@@ -119,7 +122,7 @@ restarts. The same actions work as arguments, for scripting or muscle memory:
 
 ```
 /footer                  open the interactive menu
-/footer status           list what is on, plus timer mode and theme
+/footer status           list what is on, plus timer mode, theme, and separator
 /footer hide cost        hide the $ segment
 /footer hide cacheWrite  hide just the cache-write segment
 /footer show cost        bring it back

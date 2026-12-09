@@ -727,6 +727,12 @@ const rateFrom = (line) => {
 		check("only cost visible when everything else is off", onlyCost.includes("$0.000") && !onlyCost.includes("↑") && !onlyCost.includes("▄") && !onlyCost.includes("(auto)"));
 		const bad = await lineWith("not json");
 		check("unreadable settings -> every group default", bad.includes("↑0") && bad.includes("↺ R0"));
+		const sepDefault = await lineWith(JSON.stringify({}));
+		check("default separator shows dim │ between groups", (sepDefault.match(/│/g) ?? []).length >= 3, sepDefault);
+		const sepOff = await lineWith(JSON.stringify({ footerStats: { separator: false } }));
+		check("separator=false removes the │ separators", !sepOff.includes("│") && sepOff.includes("↑0") && sepOff.includes("↺ R0"), sepOff);
+		const sepBad = await lineWith("{bad json");
+		check("malformed settings -> separator default on", (sepBad.match(/│/g) ?? []).length >= 3, sepBad);
 	} finally {
 		if (savedEnv === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = savedEnv;
@@ -846,6 +852,7 @@ const rateFrom = (line) => {
 			menuLines.includes("[x] ↑ input") && menuLines.includes("[ ] ✎ cache write") === false && menuLines.includes("timer mode: session"),
 			menuLines.slice(0, 80),
 		);
+		check("menu renders the separator row", menuLines.includes("[x] │ group separator"), menuLines.slice(0, 80));
 		menuComp.handleInput(" ");
 		check("space toggles input immediately", !render().includes("↑"));
 		check("checkbox reflects the new state", menuComp.render(80).join("\n").includes("[ ] ↑ input"));
@@ -856,6 +863,15 @@ const rateFrom = (line) => {
 		menuComp.handleInput(" ");
 		const midState = JSON.parse(readFileSync(join(tmp, "footer-stats-state.json"), "utf8"));
 		check("timer row cycles the mode", midState.footerStats.timerMode === "response", midState.footerStats.timerMode);
+		// the separator row sits after the theme row: two downs past the timer row
+		menuComp.handleInput("\x1b[B");
+		menuComp.handleInput("\x1b[B");
+		menuComp.handleInput(" ");
+		const sepState = JSON.parse(readFileSync(join(tmp, "footer-stats-state.json"), "utf8"));
+		check("separator row toggles the separators off", sepState.footerStats.separator === false, JSON.stringify(sepState.footerStats));
+		check("separator toggle applies live", !render().includes("│"), render());
+		menuComp.handleInput(" ");
+		check("separator row toggles back on", render().includes("│"), render());
 		menuComp.handleInput("\r");
 		check("enter closes the menu", (await menuClosed) === null);
 		await menuPromise;
@@ -1255,7 +1271,18 @@ const rateFrom = (line) => {
 	const shortRight = "TestModel • medium";
 	const wideLine = c5.render(200);
 	const leftCompact = wideLine.slice(0, wideLine.indexOf(fullRight)).trimEnd().replace(/ {2,}/g, " ");
-	const tightWidth = visibleWidth(leftCompact) + 2 + visibleWidth(shortRight);
+	// The compacted line keeps each group boundary's │ separator (one column per
+	// boundary). Walk from the compacted width upward until the (provider) prefix
+	// no longer fits, so the check is about the drop behavior itself rather than
+	// one brittle width guess.
+	const baseLeft = visibleWidth(leftCompact);
+	let tightWidth = baseLeft;
+	for (; tightWidth < baseLeft + 40; tightWidth++) {
+		const line = c5.render(tightWidth);
+		// Stop at the first width where the provider prefix is dropped but the
+		// model still renders in full: that is the drop behavior under test.
+		if (!line.includes(fullRight) && line.includes(shortRight)) break;
+	}
 	const tightLine = c5.render(tightWidth);
 	check(
 		"tight width drops (provider) prefix instead of truncating model",

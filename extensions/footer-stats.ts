@@ -3,8 +3,10 @@
  *
  * Line 1: cwd (dim, ~-relative) + git branch + session name
  * Line 2: session stats as colored segments, evenly spread across the width,
- *         with the model name right-aligned. All indicators are always shown;
- *         zero values render as 0 and truly unknown values as a placeholder:
+ *         with the model name right-aligned. Group boundaries carry a dim │
+ *         separator (toggleable via the `separator` setting). All indicators
+ *         are always shown; zero values render as 0 and truly unknown values
+ *         as a placeholder:
  *           ↑ input    (violet)
  *           ↓ output   (green)
  *           ↺ R cache-read (muted)
@@ -37,6 +39,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 // --- pure helpers & constants ---------------------------------------------
+
+// Between stat groups: a dim vertical bar, visibleWidth-safe (1 column in
+// every checked terminal font). Toggleable via the `separator` setting.
+const GROUP_SEPARATOR = "│";
 
 // Spinner frames for the working timer: the same braille "dots" frames pi-tui's
 // own Loader component ships (DEFAULT_FRAMES in pi-tui/components/loader.js).
@@ -299,6 +305,7 @@ interface FooterSettings {
 	context: boolean;
 	timerMode: TimerMode;
 	theme: FooterTheme;
+	separator: boolean;
 }
 
 type ItemKey =
@@ -349,6 +356,7 @@ const DEFAULT_SETTINGS: FooterSettings = {
 	context: true,
 	timerMode: "session",
 	theme: "default",
+	separator: true,
 };
 
 // The /footer command persists here, atomically, inside the agent dir. This
@@ -367,6 +375,7 @@ const readFooterSettings = (path: string): Partial<FooterSettings> | undefined =
 		}
 		if (TIMER_MODES.includes(value.timerMode as TimerMode)) out.timerMode = value.timerMode;
 		if (FOOTER_THEMES.includes(value.theme as FooterTheme)) out.theme = value.theme;
+		if (typeof value.separator === "boolean") out.separator = value.separator;
 		return out;
 	} catch {
 		return undefined;
@@ -601,7 +610,9 @@ export default function (pi: ExtensionAPI) {
 						}
 						const stats = scanCache.stats;
 						// Segments are grouped: related pairs stay one space apart and
-						// only group boundaries spread across the available width.
+						// only group boundaries spread across the available width, each
+						// boundary carrying a dim │ separator when the separator
+						// setting is on.
 												// mono theme renders every stat in muted color with no bold
 						// accents, keeping the line quiet; default keeps the palette.
 						const mono = settings.theme === "mono";
@@ -702,6 +713,7 @@ export default function (pi: ExtensionAPI) {
 						if (visibleWidth(statsLeft) > width) {
 							statsLeft = truncateToWidth(statsLeft, width, "...");
 						}
+						const sepPainted = theme.fg("dim", GROUP_SEPARATOR);
 						const statsWidth = visibleWidth(statsLeft);
 						if (footerData.getAvailableProviderCount() > 1 && context.model) {
 							const withProvider = `(${context.model.provider}) ${rightRaw}`;
@@ -718,7 +730,12 @@ export default function (pi: ExtensionAPI) {
 							const gaps = groups.length - 1;
 							if (gaps > 0 && extra >= gaps) {
 								const per = Math.min(6, Math.floor(extra / gaps));
-								if (per > 0) statsLeft = groups.map((g) => g.join(" ")).join(" ".repeat(per + 1));
+								if (per > 0) {
+									const joiner = settings.separator
+										? " ".repeat(per + 1) + sepPainted + " ".repeat(per + 1)
+										: " ".repeat(per + 1);
+									statsLeft = groups.map((g) => g.join(" ")).join(joiner);
+								}
 							}
 							const pad = " ".repeat(Math.max(0, width - visibleWidth(statsLeft) - rightWidth));
 							statsLine = statsLeft + pad + rightSide;
@@ -929,15 +946,17 @@ export default function (pi: ExtensionAPI) {
 				// menu updates live; up/down move; Enter or Escape closes. Nothing
 				// is discarded on close because every toggle persisted on the spot.
 				await ctx.ui.custom<null>((tui, menuTheme, keybindings, done) => {
-					const rows: Array<{ kind: "item"; key: ItemKey } | { kind: "timer" } | { kind: "theme" }> = [
+					const rows: Array<{ kind: "item"; key: ItemKey } | { kind: "timer" } | { kind: "theme" } | { kind: "separator" }> = [
 						...ITEM_KEYS.map((key) => ({ kind: "item", key })),
 						{ kind: "timer" },
 						{ kind: "theme" },
+						{ kind: "separator" },
 					];
 					let cursor = 0;
 					const rowLabel = (row: (typeof rows)[number]): string => {
 						if (row.kind === "item") return `${settings[row.key] ? "[x]" : "[ ]"} ${ITEM_LABELS[row.key]}`;
 						if (row.kind === "timer") return `timer mode: ${settings.timerMode}`;
+						if (row.kind === "separator") return `${settings.separator ? "[x]" : "[ ]"} │ group separator`;
 						return `theme: ${settings.theme}`;
 					};
 					return {
@@ -964,6 +983,9 @@ export default function (pi: ExtensionAPI) {
 								} else if (row.kind === "timer") {
 									const mode: TimerMode = settings.timerMode === "session" ? "response" : "session";
 									apply({ ...settings, timerMode: mode }, `footer: timer mode ${mode}`);
+								} else if (row.kind === "separator") {
+									const next = !settings.separator;
+									apply({ ...settings, separator: next }, `footer: group separator ${next ? "on" : "off"}`);
 								} else {
 									const name: FooterTheme = settings.theme === "default" ? "mono" : "default";
 									apply({ ...settings, theme: name }, `footer: theme ${name}`);
@@ -994,7 +1016,7 @@ export default function (pi: ExtensionAPI) {
 			if (sub === "status") {
 				const on = ITEM_KEYS.filter((key) => settings[key]).map((key) => ITEM_LABELS[key]).join(", ");
 				notify(
-					`footer on: ${on || "none"} | timer: ${settings.timerMode} | theme: ${settings.theme}`,
+					`footer on: ${on || "none"} | timer: ${settings.timerMode} | theme: ${settings.theme} | separator: ${settings.separator ? "on" : "off"}`,
 					"info",
 				);
 				return;
