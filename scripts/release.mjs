@@ -80,7 +80,15 @@ step("Preflight");
 if (!shOk("git --version")) fail("git not found");
 if (!shOk("gh --version")) fail("gh CLI not found");
 if (!shOk("gh auth status")) fail("gh not authenticated, run: gh auth login");
-if (!shOk("npm whoami")) fail("npm not authenticated, run: npm login");
+if (!shOk("npm whoami")) {
+	// Not authenticated: open the interactive npm login (browser flow) right
+	// here instead of bailing, so the release continues after the login. The
+	// child needs the real stdio: the sh() helper pipes it, and the browser
+	// flow prompts/URL must reach the terminal.
+	console.log("  npm not authenticated, opening npm login (a browser window will open)");
+	execSync("npm login", { cwd: ROOT, stdio: "inherit" });
+	if (!shOk("npm whoami")) fail("npm login did not complete, run: npm login");
+}
 
 const branch = sh("git rev-parse --abbrev-ref HEAD");
 if (branch !== "main") fail(`must be on main (currently on ${branch})`);
@@ -163,20 +171,17 @@ try {
 step("Publishing to npm");
 let published = false;
 try {
-	const out = sh("npm publish");
-	console.log(out.split("\n").filter((l) => l.includes("notice") || l.includes("+")).slice(-3).join("\n"));
+	// Inherited stdio: if the account requires 2FA, npm's web auth flow opens
+	// a browser mid-publish and waits, which a piped child could never finish.
+	execSync("npm publish", { cwd: ROOT, stdio: "inherit" });
 	published = true;
 } catch (e) {
-	const stderr = e.stderr || "";
-	if (/EOTP|auth/i.test(stderr)) {
-		fail(
-			"npm publish needs interactive auth (2FA/browser). The git tag and GitHub Release are already created.\n" +
-				"Finish in an interactive terminal:\n" +
-				`  cd ${ROOT} && npm publish\n` +
-				"Then verify: npm view " + pkg.name + " version",
-		);
-	}
-	fail(`npm publish failed:\n${stderr}`);
+	fail(
+		"npm publish failed (git tag and GitHub Release are already created).\n" +
+			"Retry in an interactive terminal:\n" +
+			`  cd ${ROOT} && npm publish\n` +
+			"Then verify: npm view " + pkg.name + " version",
+	);
 }
 
 if (published) {

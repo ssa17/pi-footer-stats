@@ -84,9 +84,9 @@ npm run release 0.2.0 -- --dry-run   # preview the plan, change nothing
 ```
 
 Requirements: `git`, `gh` (authenticated), `npm` (logged in), pi installed
-locally (the test gate needs it). If npm publish hits an interactive 2FA
-prompt, the script finishes everything else and tells you the one command to
-run in your terminal.
+locally (the test gate needs it). If npm isn't logged in, the script opens
+`npm login` itself and continues after you complete it in the browser; the
+same applies if `npm publish` needs a 2FA/browser step mid-publish.
 
 **Optional: CI publishing with provenance:** `.github/workflows/publish.yml`
 publishes from GitHub Actions with an npm provenance attestation (trusted
