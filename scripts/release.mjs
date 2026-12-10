@@ -6,8 +6,9 @@
  *   node scripts/release.mjs <version|patch|minor|major> [--dry-run]
  *
  * What it does (in order):
- *   1. Preflight: clean tree on main, synced with origin, gh/npm authenticated,
- *      tag not taken, version strictly greater than current
+ *   1. Preflight: clean tree on main, synced with origin, gh authenticated,
+ *      npm authenticated (runs `npm login` itself when not), tag not taken,
+ *      version strictly greater than current
  *   2. Runs the test suite (hard gate)
  *   3. Requires a CHANGELOG.md section for the new version and extracts it
  *      as the GitHub Release notes
@@ -16,10 +17,17 @@
  *   6. Publishes to npm, then polls until the version is live
  *      (npm's staged-publishing validation can take a minute or two)
  *
+ * npm auth: npm's 2FA/browser flow needs a TTY. In a real terminal the
+ * script inherits stdio and the browser opens by itself. In a headless run
+ * (an agent driving the script) it runs npm under a pseudo-TTY, extracts
+ * the npmjs.com auth URL, and opens it in the browser; the maintainer just
+ * confirms and the release continues on its own. So "release a patch" is a
+ * single command end to end, agent or terminal.
+ *
  * --dry-run performs steps 1-3 and prints the plan without touching anything.
  */
 
-import { execSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -45,6 +53,72 @@ const fail = (msg) => {
 	process.exit(1);
 };
 const step = (msg) => console.log(`\n▸ ${msg}`);
+
+// --- npm browser-auth helper -----------------------------------------------
+//
+// npm's 2FA/browser flow needs a TTY: under piped stdio it aborts immediately
+// with EOTP instead of waiting. Headless runs (an agent driving this script)
+// have no TTY, so run the npm command under a pseudo-TTY, watch its output
+// for the npmjs.com auth URL, and open it in the browser as soon as it
+// appears. The human only confirms; the script picks the result up and
+// continues. Returns the npm exit code.
+
+const openBrowser = (url) => {
+	try {
+		const child =
+			process.platform === "darwin"
+				? spawn("open", [url], { stdio: "ignore", detached: true })
+				: process.platform === "win32"
+					? spawn("cmd", ["/c", "start", "", url], { stdio: "ignore", detached: true })
+					: spawn("xdg-open", [url], { stdio: "ignore", detached: true });
+		child.unref();
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+const AUTH_URL_RE = /https:\/\/www\.npmjs\.com\/auth\/cli\/[A-Za-z0-9-]+/;
+
+const runNpmInteractive = (npmArgs, { timeoutMs = 10 * 60 * 1000 } = {}) =>
+	new Promise((resolve) => {
+		if (process.stdout.isTTY || process.platform === "win32") {
+			// Real terminal (or no `script` on Windows): hand stdio straight over.
+			const r = spawnSync("npm", npmArgs, { cwd: ROOT, stdio: "inherit" });
+			resolve(r.status ?? 1);
+			return;
+		}
+		const dir = mkdtempSync(join(tmpdir(), "pi-footer-release-"));
+		const log = join(dir, "npm.log");
+		// macOS/BSD: script -q <file> <command...>; Linux util-linux: script -q -e -c <command> <file>
+		const [bin, binArgs] =
+			process.platform === "darwin"
+				? ["script", ["-q", log, "npm", ...npmArgs]]
+				: ["script", ["-q", "-e", "-c", `npm ${npmArgs.join(" ")}`, log]];
+		const child = spawn(bin[0], binArgs, { cwd: ROOT, stdio: "ignore" });
+		let opened = false;
+		const started = Date.now();
+		const timer = setInterval(() => {
+			if (!opened) {
+				try {
+					const m = readFileSync(log, "utf8").match(AUTH_URL_RE);
+					if (m && openBrowser(m[0])) {
+						opened = true;
+						console.log(`  opened browser auth: ${m[0]}`);
+						console.log("  confirm in the browser; the release continues on its own");
+					}
+				} catch {
+					// log not written yet; keep polling
+				}
+			}
+			if (Date.now() - started > timeoutMs) child.kill("SIGTERM");
+		}, 1000);
+		child.on("exit", (code) => {
+			clearInterval(timer);
+			rmSync(dir, { recursive: true, force: true });
+			resolve(code ?? 1);
+		});
+	});
 
 // --- 0. args ---------------------------------------------------------------
 
@@ -81,13 +155,13 @@ if (!shOk("git --version")) fail("git not found");
 if (!shOk("gh --version")) fail("gh CLI not found");
 if (!shOk("gh auth status")) fail("gh not authenticated, run: gh auth login");
 if (!shOk("npm whoami")) {
-	// Not authenticated: open the interactive npm login (browser flow) right
-	// here instead of bailing, so the release continues after the login. The
-	// child needs the real stdio: the sh() helper pipes it, and the browser
-	// flow prompts/URL must reach the terminal.
-	console.log("  npm not authenticated, opening npm login (a browser window will open)");
-	execSync("npm login", { cwd: ROOT, stdio: "inherit" });
-	if (!shOk("npm whoami")) fail("npm login did not complete, run: npm login");
+	// Not authenticated: log in right here instead of bailing, so the release
+	// continues. runNpmInteractive opens the browser auth flow (pseudo-TTY
+	// when headless) and waits for the confirmation.
+	console.log("  npm not authenticated, starting npm login (a browser window may open)");
+	const code = await runNpmInteractive(["login"]);
+	if (code !== 0 || !shOk("npm whoami")) fail("npm login did not complete, run: npm login");
+	console.log("  npm login ok");
 }
 
 const branch = sh("git rev-parse --abbrev-ref HEAD");
@@ -169,13 +243,10 @@ try {
 // --- 6. npm publish + validation wait --------------------------------------
 
 step("Publishing to npm");
-let published = false;
-try {
-	// Inherited stdio: if the account requires 2FA, npm's web auth flow opens
-	// a browser mid-publish and waits, which a piped child could never finish.
-	execSync("npm publish", { cwd: ROOT, stdio: "inherit" });
-	published = true;
-} catch (e) {
+// Inherited stdio in a terminal, pseudo-TTY + auto-opened auth URL when
+// headless: a mid-publish 2FA/browser step completes in place either way.
+const publishCode = await runNpmInteractive(["publish"]);
+if (publishCode !== 0) {
 	fail(
 		"npm publish failed (git tag and GitHub Release are already created).\n" +
 			"Retry in an interactive terminal:\n" +
@@ -184,7 +255,7 @@ try {
 	);
 }
 
-if (published) {
+{
 	step("Waiting for npm validation to complete");
 	const deadline = Date.now() + 5 * 60 * 1000;
 	let latest = "";

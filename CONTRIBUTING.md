@@ -84,9 +84,17 @@ npm run release 0.2.0 -- --dry-run   # preview the plan, change nothing
 ```
 
 Requirements: `git`, `gh` (authenticated), `npm` (logged in), pi installed
-locally (the test gate needs it). If npm isn't logged in, the script opens
-`npm login` itself and continues after you complete it in the browser; the
-same applies if `npm publish` needs a 2FA/browser step mid-publish.
+locally (the test gate needs it).
+
+npm auth is handled by the script itself. If npm is not logged in, it runs
+`npm login` and continues after you confirm. If `npm publish` hits a
+2FA/browser step, it opens the auth URL in your browser and waits for your
+confirmation, then finishes on its own. This works headless too: when the
+script runs without a TTY (for example an agent running it for you), it
+runs npm under a pseudo-TTY, extracts the auth URL, and opens your browser;
+you only confirm and the release completes. Net effect: `npm run release
+patch` is one command end to end, and "release a patch" is a complete
+instruction to an agent.
 
 **Optional: CI publishing with provenance:** `.github/workflows/publish.yml`
 publishes from GitHub Actions with an npm provenance attestation (trusted
