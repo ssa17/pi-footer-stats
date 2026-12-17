@@ -95,7 +95,7 @@ const runNpmInteractive = (npmArgs, { timeoutMs = 10 * 60 * 1000 } = {}) =>
 			process.platform === "darwin"
 				? ["script", ["-q", log, "npm", ...npmArgs]]
 				: ["script", ["-q", "-e", "-c", `npm ${npmArgs.join(" ")}`, log]];
-		const child = spawn(bin[0], binArgs, { cwd: ROOT, stdio: "ignore" });
+		const child = spawn(bin, binArgs, { cwd: ROOT, stdio: "ignore" });
 		let opened = false;
 		const started = Date.now();
 		const timer = setInterval(() => {
