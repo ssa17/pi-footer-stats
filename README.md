@@ -54,7 +54,9 @@ Then `/reload` (or restart pi) and the footer replaces the built-in one.
 ## What you get
 
 - **Cumulative session stats**: `↑` input, `↓` output, `↺ R` cache reads,
-  `✎ W` cache writes, `$` cost, each in its own color
+  `✎ W` cache writes, `$` cost, each in its own color. Exact
+  provider-reported cost renders as `$0.123`; local estimates render as
+  `≈$0.123` (see [Cost accuracy](#cost-accuracy))
 - **`◎ CH`** cache-hit rate, color-coded (green ≥90 / yellow ≥50 / gray)
 - **`⚡` tokens/second**: average generation throughput **for the current
   session**, not a model benchmark: it reflects the model, hardware, and
@@ -122,7 +124,7 @@ restarts. The same actions work as arguments, for scripting or muscle memory:
 
 ```
 /footer                  open the interactive menu
-/footer status           list what is on, plus timer mode, theme, and separator
+/footer status           list what is on, plus timer mode, theme, separator, and cost policy
 /footer hide cost        hide the $ segment
 /footer hide cacheWrite  hide just the cache-write segment
 /footer show cost        bring it back
@@ -133,6 +135,31 @@ restarts. The same actions work as arguments, for scripting or muscle memory:
 
 Keys set in `settings.json` override `/footer`; delete them there to hand
 control back to the command.
+
+### Cost accuracy
+
+- **Exact** when the provider reports the billed amount in its response
+  (`totalFromProvider: true`, as OpenRouter does). The footer shows it
+  verbatim as `$0.123`.
+- **Estimated** otherwise, shown as `≈$0.123`. pi-ai computes the estimate
+  from token usage and its model catalog; the footer does not contact any
+  provider. Estimates are not invoices, and a provider price change is only
+  reflected after pi's catalog or this extension is updated.
+- **DeepSeek direct** is adjusted for its peak/off-peak API pricing, which
+  took effect at 2026-08-16 16:00 UTC. Weekdays 01:00-04:00 and 06:00-10:00 UTC
+  are peak; weekends and Chinese public holidays are off-peak all day; off-peak
+  rates are exactly half the peak rates. The footer re-prices DeepSeek direct
+  messages from the official 2026-12-17 rate table for `deepseek-flash`,
+  `deepseek-v4-pro`, and their retro-routed legacy aliases, using the official
+  2026-2027 State Council holiday calendar. Requests crossing a peak boundary,
+  unknown models, invalid timestamps, catalog-price mismatches, and weekdays in
+  peak windows of a year without holiday data keep the stored peak-rate
+  estimate rather than guessing a discount. `/footer status` reports the
+  estimate policy and verification dates.
+- **Other providers** are not schedule-adjusted by the footer; they show
+  pi-ai's local estimate with `≈`. Provider-reported costs (OpenRouter) stay
+  authoritative. Introductory or date-based provider pricing must be fixed in
+  pi's model catalog.
 
 ## Behavior & privacy
 

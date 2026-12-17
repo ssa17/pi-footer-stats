@@ -34,6 +34,13 @@ git; see README.md.
    ambiguous-width glyphs (`▰▱`) lose adjacent spaces in some terminal fonts.
 8. **Width math**: use pi-tui `visibleWidth` (ANSI-aware; `⚡` = 2 columns);
    never raw string length for layout.
+9. **Cost accuracy**: provider-reported costs (`totalFromProvider: true`) are
+   authoritative and render without a marker; local estimates render with `≈`.
+   DeepSeek direct off-peak repricing depends on the versioned rate table,
+   `2026-08-16 16:00 UTC` cutover, and 2026-2027 China holiday calendar in
+   `extensions/footer-stats.ts`. When DeepSeek pricing or holiday data changes,
+   update the constants and the boundary/holiday tests together; never widen a
+   discount when a timestamp, model, or stored rate does not match.
 
 ## Dev loop
 

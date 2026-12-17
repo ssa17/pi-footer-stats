@@ -13,10 +13,15 @@
  *           ✎ W cache-write (yellow)
  *           ◎ CH%       (green >=90, yellow >=50, muted below/unknown)
  *           ⚡ tok/s    (teal: session average generated throughput)
- *           $ cost     (blue)
+ *           $ cost     (blue; ≈$ when the total includes a local estimate)
  *           ▄▄▄▁▁▁▁▁▁▁▁ context bar + %  (dim; yellow >70%; bold red >90%, auto-compact nearing)
  *           "(auto)" suffix when automatic compaction is enabled
  * Line 3: any other extension statuses via ctx.ui.setStatus() (dim)
+ *
+ * Cost: provider-reported totals (OpenRouter) are exact and render as `$x.xxx`;
+ * pi-ai local estimates render as `≈$x.xxx`. DeepSeek direct estimates use its
+ * peak/off-peak schedule (verified 2026-12-17; Chinese public holidays 2026-2027);
+ * see the provider cost normalization section below for the safety rules.
  *
  * Token rate: live turns measure pure generation/decode time (excluding prompt
  * prefill/TTFT and stalls) from pi's `provider_stream_event` delta timestamps
@@ -404,7 +409,7 @@ interface UsageLike {
 	output?: number;
 	cacheRead?: number;
 	cacheWrite?: number;
-	cost?: { total?: number };
+	cost?: { total?: number; totalFromProvider?: boolean };
 }
 
 interface ScanResult {
@@ -413,8 +418,196 @@ interface ScanResult {
 	cacheRead: number;
 	cacheWrite: number;
 	cost: number;
+	costIsEstimate: boolean;
 	cacheHitRate: number | undefined;
 }
+
+interface PricingMessage {
+	role?: string;
+	provider?: unknown;
+	model?: unknown;
+	usage?: UsageLike;
+	timestamp?: unknown;
+}
+
+interface ScanEntry {
+	type?: string;
+	timestamp?: unknown;
+	usage?: UsageLike;
+	message?: PricingMessage;
+}
+
+// --- provider cost normalization -------------------------------------------
+//
+// pi records `usage.cost.total` on every message. OpenRouter-style providers
+// report the billed amount themselves (`totalFromProvider: true`); the footer
+// shows those verbatim. Every other total is pi-ai's local estimate, so the
+// footer prefixes it with `≈`.
+//
+// DeepSeek direct returns only token counts, never a dollar cost. Since
+// 2026-08-16 16:00 UTC its API has peak/off-peak pricing: weekdays
+// 01:00-04:00 and 06:00-10:00 UTC are peak, Chinese public holidays and
+// weekends are off-peak all day, and off-peak rates are exactly half the peak
+// rates. pi-ai's catalog carries only the peak rates, so message costs in an
+// off-peak DeepSeek session need the documented discount applied here.
+// Source: https://api-docs.deepseek.com/quick_start/pricing/ (verified
+// 2026-12-17; 2026 and 2027 holiday calendars from the State Council notices).
+//
+// Safety rules: an entry is never discounted unless (1) it is a direct
+// DeepSeek assistant message, (2) both request start and completion fall after
+// the pricing cutover and inside one off-peak period, and (3) pi's stored
+// estimate matches our peak-rate calculation within 0.5%. A request crossing
+// a boundary, a catalog-price mismatch, or an unknown model keeps the stored
+// (peak) estimate. Missing holiday years default to peak on weekdays inside
+// peak windows, never to an unverified discount.
+
+const DEEPSEEK_PRICING_EFFECTIVE_MS = Date.UTC(2026, 7, 16, 16, 0, 0); // 2026-08-16 16:00 UTC
+const DEEPSEEK_PRICING_VERIFIED = "2026-12-17";
+const DEEPSEEK_HOLIDAY_YEARS = "2026-2027";
+
+interface TokenRates {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+}
+
+interface DeepSeekModelRates {
+	peak: TokenRates;
+	offPeak: TokenRates;
+}
+
+const DEEPSEEK_RATES: Record<string, DeepSeekModelRates> = {
+	"deepseek-flash": {
+		peak: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
+		offPeak: { input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 },
+	},
+	"deepseek-v4-pro": {
+		peak: { input: 1.32, output: 3.96, cacheRead: 0.044, cacheWrite: 0 },
+		offPeak: { input: 0.66, output: 1.98, cacheRead: 0.022, cacheWrite: 0 },
+	},
+};
+
+// Retired/legacy API names are routed by DeepSeek to V4.1 Flash at the Flash
+// price. Normalize them before the rate lookup.
+const DEEPSEEK_MODEL_ALIASES: Record<string, string> = {
+	"deepseek-v4-flash": "deepseek-flash",
+	"deepseek-v4-flash-vision-exp": "deepseek-flash",
+};
+
+// Official mainland China public holiday ranges (State Council notices for
+// 2026 and 2027). Weekends inside these ranges are already off-peak; make-up
+// weekend workdays remain weekends and therefore off-peak as well.
+const DEEPSEEK_CN_HOLIDAY_RANGES: Record<number, ReadonlyArray<readonly [string, string]>> = {
+	2026: [
+		["2026-01-01", "2026-01-03"],
+		["2026-02-15", "2026-02-23"],
+		["2026-04-04", "2026-04-06"],
+		["2026-05-01", "2026-05-05"],
+		["2026-06-19", "2026-06-21"],
+		["2026-09-25", "2026-09-27"],
+		["2026-10-01", "2026-10-07"],
+	],
+	2027: [
+		["2027-01-01", "2027-01-03"],
+		["2027-02-05", "2027-02-13"],
+		["2027-04-03", "2027-04-05"],
+		["2027-05-01", "2027-05-05"],
+		["2027-06-09", "2027-06-09"],
+		["2027-09-15", "2027-09-15"],
+		["2027-10-01", "2027-10-07"],
+	],
+};
+
+const expandHolidayRange = (start: string, end: string): string[] => {
+	const out: string[] = [];
+	const startMs = Date.parse(`${start}T00:00:00Z`);
+	const endMs = Date.parse(`${end}T00:00:00Z`);
+	if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return out;
+	for (let ms = startMs; ms <= endMs && out.length < 32; ms += 86_400_000) {
+		out.push(new Date(ms).toISOString().slice(0, 10));
+	}
+	return out;
+};
+
+const DEEPSEEK_CN_HOLIDAYS = new Set<string>(
+	Object.values(DEEPSEEK_CN_HOLIDAY_RANGES).flatMap((ranges) =>
+		ranges.flatMap(([start, end]) => expandHolidayRange(start, end)),
+	),
+);
+
+const deepSeekPeakAt = (ms: number): boolean => {
+	const d = new Date(ms);
+	const weekday = d.getUTCDay();
+	if (weekday === 0 || weekday === 6) return false;
+	const hour = d.getUTCHours();
+	if (!((hour >= 1 && hour < 4) || (hour >= 6 && hour < 10))) return false;
+	// China Standard Time is UTC+8 with no DST. Peak windows map to 09:00-12:00
+	// and 14:00-18:00 Beijing time on the same calendar date.
+	const cnDate = new Date(ms + 8 * 3_600_000).toISOString().slice(0, 10);
+	return !DEEPSEEK_CN_HOLIDAYS.has(cnDate);
+};
+
+const parseEpochMs = (value: unknown): number | null => {
+	// Valid epoch ms from 1973 through dates with room for the UTC+8 offset and
+	// no risk of an invalid Date when the holiday date is computed.
+	const minMs = 100_000_000_000;
+	const maxMs = 8_639_000_000_000_000;
+	if (typeof value === "number" && Number.isFinite(value) && value > minMs && value < maxMs) return value;
+	if (typeof value === "string" && value.length > 0) {
+		const ms = Date.parse(value);
+		if (Number.isFinite(ms) && ms > minMs && ms < maxMs) return ms;
+	}
+	return null;
+};
+
+const deepSeekRatesFor = (model: unknown): DeepSeekModelRates | undefined => {
+	if (typeof model !== "string") return undefined;
+	const normalized = model.trim().toLowerCase().replace(/\[[^\]]*\]$/, "").trim();
+	return DEEPSEEK_RATES[DEEPSEEK_MODEL_ALIASES[normalized] ?? normalized];
+};
+
+const costFromRates = (usage: UsageLike, rates: TokenRates): number =>
+	(safeNum(usage.input) * rates.input +
+		safeNum(usage.output) * rates.output +
+		safeNum(usage.cacheRead) * rates.cacheRead +
+		safeNum(usage.cacheWrite) * rates.cacheWrite) /
+	1_000_000;
+
+const storedCost = (usage: UsageLike): number => safeNum(usage.cost?.total);
+
+const repriceDeepSeekMessage = (
+	message: PricingMessage,
+	usage: UsageLike,
+	entryTimestamp: unknown,
+): number => {
+	const stored = storedCost(usage);
+	if (usage.cost?.totalFromProvider === true) return stored;
+	const provider = typeof message.provider === "string" ? message.provider.trim().toLowerCase() : "";
+	if (provider !== "deepseek") return stored;
+	const rates = deepSeekRatesFor(message.model);
+	if (!rates) return stored;
+
+	const startMs = parseEpochMs(message.timestamp) ?? parseEpochMs(entryTimestamp);
+	const endMs = parseEpochMs(entryTimestamp) ?? startMs;
+	if (startMs === null || endMs === null) return stored;
+	if (Math.min(startMs, endMs) < DEEPSEEK_PRICING_EFFECTIVE_MS) return stored;
+
+	const startPeak = deepSeekPeakAt(startMs);
+	const endPeak = deepSeekPeakAt(endMs);
+	// Boundary-crossing requests have an undocumented billing instant: keep
+	// the stored peak-rate estimate rather than guessing a discount.
+	if (startPeak !== endPeak || startPeak) return stored;
+
+	// Only trust the discount when pi's stored estimate really was calculated
+	// from the peak rates we know. A mismatch means the catalog changed or the
+	// entry came from an older price list, so leave the stored estimate alone.
+	const expectedPeak = costFromRates(usage, rates.peak);
+	if (expectedPeak <= 0) return stored;
+	const tolerance = Math.max(1e-9, expectedPeak * 0.005);
+	if (Math.abs(stored - expectedPeak) > tolerance) return stored;
+	return costFromRates(usage, rates.offPeak);
+};
 
 const scanSession = (entries: readonly unknown[]): ScanResult => {
 	const result: ScanResult = {
@@ -423,17 +616,16 @@ const scanSession = (entries: readonly unknown[]): ScanResult => {
 		cacheRead: 0,
 		cacheWrite: 0,
 		cost: 0,
+		costIsEstimate: false,
 		cacheHitRate: undefined,
 	};
 	for (const raw of entries) {
-		const entry = raw as {
-			type?: string;
-			usage?: UsageLike;
-			message?: { role?: string; usage?: UsageLike };
-		};
+		const entry = raw as ScanEntry;
 		let usage: UsageLike | undefined;
-		if (entry.type === "usage") usage = entry.usage;
-		else if (entry.type === "message" && entry.message?.usage) {
+		let entryCost: number | undefined;
+		if (entry.type === "usage") {
+			usage = entry.usage;
+		} else if (entry.type === "message" && entry.message?.usage) {
 			usage = entry.message.usage;
 			if (entry.message.role === "assistant") {
 				const promptTokens =
@@ -441,6 +633,7 @@ const scanSession = (entries: readonly unknown[]): ScanResult => {
 				if (promptTokens > 0) {
 					result.cacheHitRate = (safeNum(usage.cacheRead) / promptTokens) * 100;
 				}
+				entryCost = repriceDeepSeekMessage(entry.message, usage, entry.timestamp);
 			}
 		} else if (
 			(entry.type === "branch_summary" || entry.type === "compaction") &&
@@ -453,7 +646,9 @@ const scanSession = (entries: readonly unknown[]): ScanResult => {
 		result.output += safeNum(usage.output);
 		result.cacheRead += safeNum(usage.cacheRead);
 		result.cacheWrite += safeNum(usage.cacheWrite);
-		result.cost += safeNum(usage.cost?.total);
+		const cost = entryCost ?? storedCost(usage);
+		result.cost += cost;
+		if (cost > 0 && usage.cost?.totalFromProvider !== true) result.costIsEstimate = true;
 	}
 	return result;
 };
@@ -674,7 +869,9 @@ export default function (pi: ExtensionAPI) {
 						if (settings.rate) perf.push(paint.fg("bashMode", rate ? `⚡${rate} tok/s` : "⚡ — tok/s"));
 						if (settings.timer) perf.push(paint.fg("accent", `${glyph} ${formatDuration(elapsed)}`));
 						if (perf.length > 0) group(...perf);
-						if (settings.cost) group(paint.fg("mdLink", `$${stats.cost.toFixed(3)}`));
+						if (settings.cost) {
+							group(paint.fg("mdLink", `${stats.costIsEstimate ? "≈" : ""}$${stats.cost.toFixed(3)}`));
+						}
 
 						// Context segment with auto-compact proximity coloring + mini bar
 						const usage = scanCache.usage;
@@ -1016,7 +1213,7 @@ export default function (pi: ExtensionAPI) {
 			if (sub === "status") {
 				const on = ITEM_KEYS.filter((key) => settings[key]).map((key) => ITEM_LABELS[key]).join(", ");
 				notify(
-					`footer on: ${on || "none"} | timer: ${settings.timerMode} | theme: ${settings.theme} | separator: ${settings.separator ? "on" : "off"}`,
+					`footer on: ${on || "none"} | timer: ${settings.timerMode} | theme: ${settings.theme} | separator: ${settings.separator ? "on" : "off"} | cost: ≈ marks estimates; DeepSeek off-peak schedule verified ${DEEPSEEK_PRICING_VERIFIED}, CN holidays ${DEEPSEEK_HOLIDAY_YEARS}`,
 					"info",
 				);
 				return;

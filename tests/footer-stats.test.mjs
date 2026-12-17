@@ -1291,6 +1291,248 @@ const rateFrom = (line) => {
 	);
 }
 
+// --- 29. cost accuracy: estimate marker and DeepSeek peak/off-peak repricing ---
+{
+	const FLASH_PEAK = 1.506; // 1M input + 1M output + 1M cache reads at peak
+	const FLASH_OFF = 0.753;  // same usage at off-peak (exactly half)
+	const PRO_PEAK = 5.324;
+	const PRO_OFF = 2.662;
+	const tokenUsage = (input = 1_000_000, output = 1_000_000, cacheRead = 1_000_000) => ({
+		input,
+		output,
+		cacheRead,
+		cacheWrite: 0,
+	});
+	const dsEntry = ({
+		timestamp,
+		startTimestamp,
+		provider = "deepseek",
+		model = "deepseek-flash",
+		tokens = tokenUsage(),
+		costTotal = FLASH_PEAK,
+		totalFromProvider = false,
+	}) => ({
+		type: "message",
+		timestamp,
+		message: {
+			role: "assistant",
+			provider,
+			model,
+			timestamp: startTimestamp === undefined ? Date.parse(timestamp) : startTimestamp,
+			usage: { ...tokens, cost: { total: costTotal, totalFromProvider } },
+		},
+	});
+	const lineForEntries = async (entries) => {
+		const inst = makeInstance();
+		const { ctx, render } = makeCtx(entries);
+		await inst.session_start[0]({}, ctx);
+		return render(200);
+	};
+	const costText = (line) => line.match(/≈?\$[\d.]+/)?.[0] ?? null;
+	const expectCostLine = async (name, entries, expected) => {
+		const line = await lineForEntries(entries);
+		const got = costText(line);
+		check(name, got === expected, `got ${got}, expected ${expected}`);
+	};
+	const expectCost = (name, entry, expected) => expectCostLine(name, [entry], expected);
+
+	// Zero-session and zero-cost local entries stay plain, with no estimate marker.
+	const fresh = await lineForEntries([]);
+	check("zero session shows plain $0.000, no estimate marker", fresh.includes("$0.000") && !fresh.includes("≈"), fresh);
+	await expectCost(
+		"zero-cost local model entry shows plain $0.000",
+		dsEntry({ timestamp: "2026-12-21T05:00:00.000Z", provider: "omlx", model: "Qwen4", costTotal: 0 }),
+		"$0.000",
+	);
+
+	// Exact UTC boundaries around both DeepSeek peak windows, plus weekdays/weekends.
+	const scheduleCases = [
+		["2026-12-21T00:00:00.000Z", "≈$0.753", "Monday 00:00 off-peak"],
+		["2026-12-21T00:59:59.999Z", "≈$0.753", "Monday 00:59:59.999 off-peak"],
+		["2026-12-21T01:00:00.000Z", "≈$1.506", "Monday 01:00:00.000 peak start"],
+		["2026-12-21T03:59:59.999Z", "≈$1.506", "Monday 03:59:59.999 peak end"],
+		["2026-12-21T04:00:00.000Z", "≈$0.753", "Monday 04:00:00.000 off-peak start"],
+		["2026-12-21T05:59:59.999Z", "≈$0.753", "Monday 05:59:59.999 off-peak"],
+		["2026-12-21T06:00:00.000Z", "≈$1.506", "Monday 06:00:00.000 peak start"],
+		["2026-12-21T09:59:59.999Z", "≈$1.506", "Monday 09:59:59.999 peak end"],
+		["2026-12-21T10:00:00.000Z", "≈$0.753", "Monday 10:00:00.000 off-peak start"],
+		["2026-12-25T02:00:00.000Z", "≈$1.506", "Friday peak"],
+		["2026-12-26T02:00:00.000Z", "≈$0.753", "Saturday off-peak"],
+		["2026-12-27T07:00:00.000Z", "≈$0.753", "Sunday off-peak"],
+		["2026-12-28T02:00:00.000Z", "≈$1.506", "Monday peak after weekend"],
+	];
+	for (const [ts, expected, label] of scheduleCases) {
+		await expectCost(`DeepSeek schedule: ${label}`, dsEntry({ timestamp: ts }), expected);
+	}
+
+	// Chinese public holidays are off-peak in full, including weekdays inside a peak window.
+	// A make-up workday that falls on a weekend is still a weekend and stays off-peak.
+	// Unknown holiday years default to peak inside peak windows, never to a guessed discount.
+	const holidayCases = [
+		["2026-10-01T02:00:00.000Z", "≈$0.753", "2026 National Day Thursday"],
+		["2026-10-08T02:00:00.000Z", "≈$1.506", "2026 first Thursday after National Day"],
+		["2026-09-25T02:00:00.000Z", "≈$0.753", "2026 Mid-Autumn Friday"],
+		["2026-10-10T02:00:00.000Z", "≈$0.753", "2026 make-up workday on Saturday"],
+		["2027-01-01T02:00:00.000Z", "≈$0.753", "2027 New Year Friday"],
+		["2027-02-08T02:00:00.000Z", "≈$0.753", "2027 Spring Festival Monday"],
+		["2027-02-15T02:00:00.000Z", "≈$1.506", "2027 Monday after Spring Festival"],
+		["2027-06-09T02:00:00.000Z", "≈$0.753", "2027 Dragon Boat Wednesday"],
+		["2027-06-10T02:00:00.000Z", "≈$1.506", "2027 Thursday after Dragon Boat"],
+		["2027-10-07T02:00:00.000Z", "≈$0.753", "2027 National Day Thursday"],
+		["2027-10-08T02:00:00.000Z", "≈$1.506", "2027 Friday after National Day"],
+		["2028-01-03T02:00:00.000Z", "≈$1.506", "unknown holiday year defaults to peak"],
+		["2028-01-03T05:00:00.000Z", "≈$0.753", "unknown holiday year outside peak window"],
+	];
+	for (const [ts, expected, label] of holidayCases) {
+		await expectCost(`DeepSeek holiday: ${label}`, dsEntry({ timestamp: ts }), expected);
+	}
+
+	// Boundary-crossing requests keep the stored peak estimate because DeepSeek
+	// does not document whether request start or completion picks the rate.
+	await expectCost(
+		"DeepSeek boundary-crossing off-peak -> peak stays at peak",
+		dsEntry({ timestamp: "2026-12-21T01:00:00.500Z", startTimestamp: Date.parse("2026-12-21T00:59:59.500Z") }),
+		"≈$1.506",
+	);
+	await expectCost(
+		"DeepSeek boundary-crossing peak -> off-peak stays at peak",
+		dsEntry({ timestamp: "2026-12-21T04:00:00.500Z", startTimestamp: Date.parse("2026-12-21T03:59:59.500Z") }),
+		"≈$1.506",
+	);
+	await expectCost(
+		"DeepSeek request wholly off-peak discounts",
+		dsEntry({ timestamp: "2026-12-21T04:00:01.000Z", startTimestamp: Date.parse("2026-12-21T04:00:00.000Z") }),
+		"≈$0.753",
+	);
+
+	// Pricing cutover is 2026-08-16 16:00 UTC; earlier history is left untouched.
+	await expectCost(
+		"DeepSeek pre-cutover entry keeps stored cost",
+		dsEntry({ timestamp: "2026-08-16T15:59:59.000Z" }),
+		"≈$1.506",
+	);
+	await expectCost(
+		"DeepSeek at cutover uses off-peak schedule",
+		dsEntry({ timestamp: "2026-08-16T16:00:00.000Z" }),
+		"≈$0.753",
+	);
+
+	// Per-model rates and alias normalization.
+	const offPeakTs = "2026-12-21T05:00:00.000Z";
+	const peakTs = "2026-12-21T02:00:00.000Z";
+	await expectCost("DeepSeek v4-pro off-peak rates", dsEntry({ timestamp: offPeakTs, model: "deepseek-v4-pro", costTotal: PRO_PEAK }), "≈$2.662");
+	await expectCost("DeepSeek v4-pro peak rates", dsEntry({ timestamp: peakTs, model: "deepseek-v4-pro", costTotal: PRO_PEAK }), "≈$5.324");
+	check("sanity: v4-pro off-peak is half peak", Math.abs(PRO_OFF - PRO_PEAK / 2) < 1e-9);
+	await expectCost("DeepSeek legacy v4-flash alias uses flash rates", dsEntry({ timestamp: offPeakTs, model: "deepseek-v4-flash" }), "≈$0.753");
+	await expectCost("DeepSeek legacy vision alias uses flash rates", dsEntry({ timestamp: offPeakTs, model: "deepseek-v4-flash-vision-exp" }), "≈$0.753");
+	await expectCost("DeepSeek [1m] suffix normalizes for off-peak", dsEntry({ timestamp: offPeakTs, model: "deepseek-flash[1m]" }), "≈$0.753");
+	await expectCost("DeepSeek model name is case-insensitive", dsEntry({ timestamp: offPeakTs, model: "DeepSeek-Flash" }), "≈$0.753");
+	await expectCost("DeepSeek unknown model keeps stored estimate", dsEntry({ timestamp: offPeakTs, model: "deepseek-chat", costTotal: 0.5 }), "≈$0.500");
+	await expectCost(
+		"DeepSeek legacy entry without totalFromProvider still reprices",
+		dsEntry({ timestamp: offPeakTs, totalFromProvider: undefined }),
+		"≈$0.753",
+	);
+
+	// Mixed peak and off-peak messages in one session sum to the adjusted total.
+	await expectCostLine(
+		"mixed peak + off-peak messages sum with the off-peak discount applied once",
+		[dsEntry({ timestamp: peakTs }), dsEntry({ timestamp: offPeakTs })],
+		"≈$2.259",
+	);
+
+	// Catalog mismatch or an already-repriced stored value must never be halved blindly.
+	await expectCost("DeepSeek catalog mismatch skips discount", dsEntry({ timestamp: offPeakTs, costTotal: 2.5 }), "≈$2.500");
+	await expectCost("DeepSeek already-discounted stored cost is not halved twice", dsEntry({ timestamp: offPeakTs, costTotal: FLASH_OFF }), "≈$0.753");
+
+	// Provider-reported costs are exact; local estimates are marked ≈.
+	const exactOpenRouter = {
+		type: "message",
+		timestamp: offPeakTs,
+		message: {
+			role: "assistant",
+			provider: "openrouter",
+			model: "deepseek/deepseek-v4.1-flash-1214",
+			timestamp: Date.parse(offPeakTs),
+			usage: { ...tokenUsage(), cost: { total: 0.05, totalFromProvider: true } },
+		},
+	};
+	await expectCostLine("OpenRouter provider-reported cost is exact, no estimate marker", [exactOpenRouter], "$0.050");
+	await expectCost("DeepSeek direct provider-reported cost is exact", dsEntry({ timestamp: offPeakTs, costTotal: 0.05, totalFromProvider: true }), "$0.050");
+	const anthropicEntry = {
+		type: "message",
+		timestamp: offPeakTs,
+		message: {
+			role: "assistant",
+			provider: "anthropic",
+			model: "claude-opus-5-5",
+			usage: { ...tokenUsage(1000, 1000, 5000), cost: { total: 0.4, totalFromProvider: false } },
+		},
+	};
+	await expectCostLine("non-DeepSeek local estimate shows ≈ marker", [anthropicEntry], "≈$0.400");
+	await expectCostLine("mixed provider-reported + estimate totals show ≈ marker", [exactOpenRouter, anthropicEntry], "≈$0.450");
+	await expectCostLine(
+		"legacy entry without totalFromProvider is marked estimated",
+		[{ type: "usage", usage: { input: 10, output: 10, cost: { total: 0.02 } } }],
+		"≈$0.020",
+	);
+
+	// Malformed timestamps/usage never throw, poison totals, or produce a discount.
+	await expectCost(
+		"DeepSeek invalid timestamps keep stored estimate",
+		dsEntry({ timestamp: "not-a-date", startTimestamp: "also-not-a-date" }),
+		"≈$1.506",
+	);
+	await expectCost(
+		"DeepSeek missing timestamp keeps stored estimate",
+		dsEntry({ timestamp: undefined, startTimestamp: undefined }),
+		"≈$1.506",
+	);
+	await expectCost(
+		"DeepSeek out-of-range timestamp keeps stored estimate",
+		dsEntry({ timestamp: 1e20 }),
+		"≈$1.506",
+	);
+	await expectCost(
+		"DeepSeek malformed usage stays finite and zero",
+		dsEntry({
+			timestamp: offPeakTs,
+			tokens: { input: Number.NaN, output: Number.POSITIVE_INFINITY, cacheRead: -5, cacheWrite: "bad" },
+			costTotal: Number.NaN,
+		}),
+		"$0.000",
+	);
+
+	// The estimate marker must occupy one display column for width math.
+	{
+		const { visibleWidth } = await import(join(runtime.piTui, "dist", "index.js"));
+		check("estimate marker ≈ has single-column display width", visibleWidth("≈") === 1, String(visibleWidth("≈")));
+	}
+
+	// /footer status exposes the estimate policy and schedule verification dates.
+	{
+		const inst = makeInstance();
+		const { ctx } = makeCtx([]);
+		await inst.session_start[0]({}, ctx);
+		let status = "";
+		await inst.commands.footer.handler("status", {
+			ui: {
+				notify: (msg) => {
+					status = msg;
+				},
+				custom: async () => null,
+			},
+		});
+		check(
+			"status reports estimate marker and DeepSeek pricing verification",
+			status.includes("≈ marks estimates") &&
+				status.includes("DeepSeek off-peak schedule verified 2026-12-17") &&
+				status.includes("CN holidays 2026-2027"),
+			status,
+		);
+	}
+}
+
 clearTimeout(watchdog);
 rmSync(SUITE_AGENT_DIR, { recursive: true, force: true });
 console.log(failures === 0 ? "\nALL TESTS PASSED" : `\n${failures} FAILURE(S)`);

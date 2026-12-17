@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- Session cost now distinguishes exact provider-reported totals from local
+  estimates. Provider-reported costs (`totalFromProvider: true`, such as
+  OpenRouter) render as `$x.xxx`; pi-ai estimates render as `≈$x.xxx` so a
+  catalog-based calculation is never mistaken for billed spend.
+- DeepSeek direct estimates apply the documented peak/off-peak API pricing
+  (effective 2026-08-16 16:00 UTC): weekdays 01:00-04:00 and 06:00-10:00 UTC
+  are peak, weekends and Chinese public holidays are off-peak all day, and
+  off-peak rates are half peak. Uses versioned rates for `deepseek-flash`,
+  `deepseek-v4-pro`, and legacy routed aliases plus the 2026-2027 State Council
+  holiday calendar. Boundary-crossing requests, invalid timestamps, unknown
+  models, catalog-price mismatches, and missing holiday years keep the peak
+  estimate instead of guessing a discount. `/footer status` reports the policy
+  and verification dates.
+
 ## [0.1.6] - 2026-12-10
 
 ### Added
